@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0d0221">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Smart Mouth · Buzzer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{--pc:#ff2fb3;--gold:#ffcc33;--cyan:#22e4ff}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#0d0221;color:#fff;font-family:'Rubik',system-ui,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;overscroll-behavior:none;touch-action:manipulation}
+body{background:radial-gradient(ellipse at 50% 120%,#4a0a6b,#0d0221 70%) fixed}
+button{font-family:inherit;cursor:pointer;-webkit-appearance:none;appearance:none}
+#app{min-height:100%;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;padding-top:max(12px,env(safe-area-inset-top));background:rgba(0,0,0,.4);border-bottom:5px solid var(--pc)}
+header .nm{font-weight:900;font-size:20px;display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header .dot{width:16px;height:16px;border-radius:50%;background:var(--pc);flex:none;box-shadow:0 0 10px var(--pc)}
+header .sc{font-family:'Bungee',sans-serif;font-size:22px;color:var(--gold)}
+header .sc.neg{color:#ff3b5c}
+#tbar{height:8px;background:rgba(255,255,255,.1)}
+#tbar div{height:100%;width:0;background:linear-gradient(90deg,var(--cyan),var(--pc));transition:width .1s linear}
+.screen{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:18px;text-align:center}
+.logo{font-family:'Bungee',sans-serif;font-size:56px;line-height:.9;text-shadow:4px 4px 0 #ff2fb3}
+.logo span{display:block}.logo span:last-child{color:var(--gold)}
+input{width:100%;max-width:340px;font-size:22px;padding:14px 16px;border-radius:14px;border:3px solid rgba(255,255,255,.25);background:rgba(0,0,0,.4);color:#fff;text-align:center;font-family:inherit;font-weight:700}
+input:focus{outline:none;border-color:var(--cyan)}
+.btn{font-family:'Bungee',sans-serif;font-size:24px;padding:16px 28px;border:none;border-radius:16px;background:linear-gradient(180deg,#ff5cc6,#d4148f);color:#fff;box-shadow:0 6px 0 #7a0a52;min-width:200px}
+.btn:active{transform:translateY(4px);box-shadow:0 2px 0 #7a0a52}
+.btn:disabled{opacity:.45}
+.btn.alt{background:linear-gradient(180deg,#3df0ff,#0aa3c2);box-shadow:0 6px 0 #05606f}
+.small{font-size:14px;opacity:.75;line-height:1.4}
+.big{font-size:30px;font-weight:900;line-height:1.15}
+.sub{font-size:18px;opacity:.85;line-height:1.35}
+.err{color:#ff8aa0;font-weight:700}
+.bigdot{width:120px;height:120px;border-radius:50%;background:var(--pc);box-shadow:0 0 40px var(--pc)}
+.buzz{width:min(76vw,52vh);aspect-ratio:1;border-radius:50%;border:none;background:radial-gradient(circle at 35% 28%,rgba(255,255,255,.55),transparent 42%),var(--pc);box-shadow:0 14px 0 rgba(0,0,0,.5),0 0 60px var(--pc);font-family:'Bungee',sans-serif;font-size:min(14vw,9vh);color:#fff;text-shadow:0 4px 0 rgba(0,0,0,.35);transition:transform .05s}
+.buzz.pressed,.buzz:active{transform:translateY(10px);box-shadow:0 4px 0 rgba(0,0,0,.5),0 0 90px var(--pc)}
+.buzz.pressed{filter:brightness(.8)}
+.qinfo{font-family:'Bungee',sans-serif;font-size:18px;color:var(--cyan)}
+.screwbtn{background:rgba(255,255,255,.1);border:2px dashed rgba(255,255,255,.45);color:#fff;border-radius:14px;padding:12px 18px;font-size:17px;font-weight:900}
+.answers{width:100%;max-width:520px;display:grid;gap:12px}
+.answers button{display:flex;align-items:center;gap:12px;padding:15px 14px;border-radius:16px;border:none;font-size:19px;font-weight:800;text-align:left;color:#111;min-height:64px;box-shadow:0 5px 0 rgba(0,0,0,.35)}
+.answers button b{font-family:'Bungee',sans-serif;width:40px;height:40px;flex:none;border-radius:50%;display:grid;place-items:center;background:rgba(0,0,0,.25);color:#fff;font-size:20px}
+.answers button:nth-child(1){background:#ff6b85}.answers button:nth-child(2){background:#6aadff}.answers button:nth-child(3){background:#ffd84d}.answers button:nth-child(4){background:#5af0b5}
+.answers button:disabled{opacity:.25;text-decoration:line-through}
+.answers button:active{transform:translateY(3px)}
+.qsmall{font-size:17px;font-weight:700;opacity:.9;max-width:520px;line-height:1.3}
+.title{font-family:'Bungee',sans-serif;font-size:24px;color:var(--gold)}
+.pick{width:100%;max-width:560px;display:flex;flex-direction:column;gap:10px}
+.prow{background:rgba(0,0,0,.35);border-radius:14px;padding:10px;text-align:left}
+.prow .pc{font-family:'Bungee',sans-serif;font-size:15px;margin-bottom:8px;color:var(--cyan)}
+.prow .vals{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.prow .vals button{background:linear-gradient(180deg,#1934e0,#0b1d9e);color:var(--gold);border:none;border-radius:10px;padding:12px 0;font-family:'Bungee',sans-serif;font-size:15px}
+.prow .vals button:disabled{background:rgba(255,255,255,.05);color:transparent}
+.wamt{font-family:'Bungee',sans-serif;font-size:56px;color:var(--gold)}
+input[type=range]{width:100%;max-width:420px;padding:0;border:none;background:none;accent-color:var(--pc);height:40px}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.chipbtn{background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.3);color:#fff;border-radius:12px;padding:10px 16px;font-size:17px;font-weight:900}
+#overlay{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;z-index:20;font-family:'Bungee',sans-serif;font-size:44px;text-align:center}
+#overlay.show{display:flex;animation:ov 1.6s forwards}
+#overlay.good,#overlay.bad{pointer-events:none}
+#overlay.good{background:rgba(19,156,85,.94)}
+#overlay.bad{background:rgba(179,18,46,.94)}
+#overlay.choose{background:rgba(13,2,33,.96);animation:none;font-family:'Rubik',sans-serif;font-size:18px;padding:20px}
+@keyframes ov{0%{opacity:0;transform:scale(1.2)}12%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0;visibility:hidden}}
+#banner{display:none;background:#5c4a00;color:#fff;padding:8px 12px;text-align:center;font-weight:700;font-size:15px}
+#banner.show{display:block}
+.spin{width:54px;height:54px;border-radius:50%;border:6px solid rgba(255,255,255,.15);border-top-color:var(--pc);animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="hdr" style="display:none"><div class="nm"><span class="dot"></span><span id="hName"></span></div><div class="sc" id="hScore">$0</div></header>
+  <div id="banner"></div>
+  <div id="tbar"><div id="tfill"></div></div>
+  <div class="screen" id="screen"></div>
+</div>
+<div id="overlay"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="game-net.js"></script>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = v => (v < 0 ? '-' : '') + '$' + Math.abs(v).toLocaleString('en-US');
+const QS = new URLSearchParams(location.search);
+const LOCAL = QS.has('local');
+// In same-computer test mode every tab is a separate player, so identity is per-tab.
+const store = LOCAL ? sessionStorage : localStorage;
+let pid = store.getItem('sm-pid');
+if (!pid) { pid = Math.random().toString(36).slice(2) + Date.now().toString(36); store.setItem('sm-pid', pid); }
+let name = store.getItem('sm-name') || '';
+let room = (QS.get('room') || store.getItem('sm-room') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+
+let net = null, status = 'join', view = null, endAt = 0, total = 0, pending = false, wagerVal = null, errMsg = '';
+
+function vibrate(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
+let wakeLock = null;
+async function keepAwake() { try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {} }
+function banner(t) { const b = $('#banner'); if (t) { b.textContent = t; b.classList.add('show'); } else b.classList.remove('show'); }
+
+function connect() {
+  status = 'connecting'; errMsg = ''; render();
+  if (net) net.destroy();
+  net = new GameNet.Client(room, {
+    onOpen() { net.send({ type: 'join', pid, name }); },
+    onMessage: handle,
+    onClose() { if (status === 'joined') banner('Connection lost — reconnecting…'); },
+    onStatus(s, t) {
+      if (s === 'noroom') { if (status === 'connecting') { errMsg = `Can't find room ${room} yet. Is the TV page open on the lobby screen? Still trying…`; render(); } else banner('Looking for the TV…'); }
+      else if (status === 'connecting') { errMsg = 'Connection trouble (' + (t || 'unknown') + '). Still trying…'; render(); }
+    }
+  });
+  keepAwake();
+}
+function handle(m) {
+  if (!m || typeof m !== 'object') return;
+  if (m.type === 'view') {
+    const changed = !view || view.key !== m.key || view.screen !== m.screen;
+    status = 'joined'; banner('');
+    if (changed) { pending = false; if (m.screen !== 'wager') wagerVal = null; const o = $('#overlay'); if (o.classList.contains('choose')) o.className = ''; }
+    view = m;
+    if (m.timeLeft != null) { endAt = Date.now() + m.timeLeft; total = m.timeTotal || m.timeLeft; } else { endAt = 0; total = 0; }
+    if (changed && ['answer', 'pick', 'wager'].includes(m.screen)) vibrate([80, 40, 80]);
+    render();
+  } else if (m.type === 'full') { status = 'full'; if (net) net.destroy(); net = null; render(); }
+  else if (m.type === 'kicked') { status = 'join'; view = null; errMsg = 'The host removed you from the game.'; if (net) net.destroy(); net = null; render(); }
+  else if (m.type === 'needJoin') { if (net) net.send({ type: 'join', pid, name }); }
+  else if (m.type === 'result') { flash(m.correct, m.delta); }
+}
+function send(msg) { if (net) net.send(msg); }
+function flash(good, delta) {
+  const o = $('#overlay');
+  o.className = ''; void o.offsetWidth;
+  o.innerHTML = `<div>${good ? 'CORRECT!' : 'WRONG!'}</div><div style="font-size:34px">${delta >= 0 ? '+' : ''}${money(delta)}</div>`;
+  o.className = 'show ' + (good ? 'good' : 'bad');
+  vibrate(good ? [60, 40, 60, 40, 120] : [300]);
+}
+
+function header() {
+  const h = $('#hdr');
+  if (status !== 'joined' || !view) { h.style.display = 'none'; return; }
+  h.style.display = 'flex';
+  document.documentElement.style.setProperty('--pc', view.you.color);
+  $('#hName').textContent = view.you.name;
+  const sc = $('#hScore'); sc.textContent = money(view.you.score); sc.classList.toggle('neg', view.you.score < 0);
+}
+function render() {
+  header();
+  const S = $('#screen');
+  if (status === 'join') {
+    S.innerHTML = `<div class="logo"><span>SMART</span><span>MOUTH</span></div>
+      <input id="nm" maxlength="12" placeholder="Your name" autocomplete="off" value="${esc(name)}">
+      <input id="rm" maxlength="4" placeholder="Room code" autocomplete="off" autocapitalize="characters" value="${esc(room)}" style="text-transform:uppercase;letter-spacing:.2em">
+      <button class="btn" id="go">JOIN</button>
+      ${errMsg ? `<div class="err">${esc(errMsg)}</div>` : ''}
+      <div class="small">One phone per player · up to 4 players<br>The room code is on the TV.</div>`;
+    const go = () => {
+      const n = $('#nm').value.trim(), r = $('#rm').value.toUpperCase().replace(/[^A-Z]/g, '');
+      if (!n) { $('#nm').focus(); return; }
+      if (r.length !== 4) { $('#rm').focus(); return; }
+      name = n.slice(0, 12); room = r; store.setItem('sm-name', name); store.setItem('sm-room', room);
+      connect();
+    };
+    $('#go').onclick = go;
+    $('#rm').onkeydown = e => { if (e.key === 'Enter') go(); };
+    $('#nm').onkeydown = e => { if (e.key === 'Enter') ($('#rm').value ? go() : $('#rm').focus()); };
+    return;
+  }
+  if (status === 'connecting') {
+    S.innerHTML = `<div class="spin"></div><div class="big">Joining room ${esc(room)}…</div>${errMsg ? `<div class="sub">${esc(errMsg)}</div>` : ''}<button class="chipbtn" id="cancel">Cancel</button>`;
+    $('#cancel').onclick = () => { if (net) net.destroy(); net = null; status = 'join'; render(); };
+    return;
+  }
+  if (status === 'full') {
+    S.innerHTML = `<div class="big">This game is full!</div><div class="sub">Four players max. Heckle from the couch instead.</div><button class="btn alt" id="retry">Try again</button>`;
+    $('#retry').onclick = connect; return;
+  }
+  const v = view; if (!v) return;
+  switch (v.screen) {
+    case 'lobby':
+      S.innerHTML = `<div class="bigdot"></div><div class="big">You're in, ${esc(v.you.name)}!</div><div class="sub">Waiting for the host to start the show…<br>Look at the TV. Look fabulous.</div>
+        <button class="chipbtn" id="rename">Change name</button>`;
+      $('#rename').onclick = () => { if (net) net.destroy(); net = null; status = 'join'; view = null; render(); };
+      break;
+    case 'wait':
+      S.innerHTML = `<div class="big">${esc(v.msg || 'Eyes on the TV!')}</div><div class="sub">${esc(v.sub || '')}</div>`;
+      break;
+    case 'buzz':
+      S.innerHTML = `<div class="qinfo">${esc(v.category)} · ${money(v.value)}</div>
+        <button class="buzz ${pending ? 'pressed' : ''}" id="buzz">${pending ? 'BUZZED!' : 'BUZZ'}</button>
+        ${v.canScrew ? `<button class="screwbtn" id="screw">🔩 Screw someone (1 per game)</button>` : ''}`;
+      const b = $('#buzz');
+      b.addEventListener('pointerdown', e => {
+        e.preventDefault(); if (pending) return;
+        pending = true; send({ type: 'buzz' }); vibrate(40);
+        b.classList.add('pressed'); b.textContent = 'BUZZED!';
+        setTimeout(() => { if (pending && view && view.screen === 'buzz') { pending = false; render(); } }, 2000);
+      });
+      if (v.canScrew) $('#screw').onclick = () => chooseScrew(v);
+      break;
+    case 'answer':
+      S.innerHTML = `<div class="title">${esc(v.title)}</div>
+        <div class="qsmall">${esc(v.question || '')}</div>
+        <div class="answers">${v.choices.map(c => `<button data-i="${c.i}" ${c.off || pending ? 'disabled' : ''}><b>${'ABCD'[c.i]}</b><span>${esc(c.t)}</span></button>`).join('')}</div>`;
+      S.querySelectorAll('.answers button').forEach(btn => btn.onclick = () => {
+        if (pending) return; pending = true;
+        send({ type: 'answer', idx: Number(btn.dataset.i) }); vibrate(30);
+        S.querySelectorAll('.answers button').forEach(x => { if (x !== btn) x.disabled = true; });
+        btn.style.outline = '4px solid #fff';
+      });
+      break;
+    case 'pick':
+      S.innerHTML = `<div class="title">Your pick!</div>
+        <div class="pick">${v.board.map((col, c) => `<div class="prow"><div class="pc">${esc(col.cat)}</div><div class="vals">${col.cells.map((val, r) => `<button data-c="${c}" data-r="${r}" ${val == null ? 'disabled' : ''}>${val == null ? '–' : '$' + val}</button>`).join('')}</div></div>`).join('')}</div>`;
+      S.querySelectorAll('.vals button[data-c]').forEach(btn => btn.onclick = () => {
+        if (pending) return; pending = true; send({ type: 'pick', col: Number(btn.dataset.c), row: Number(btn.dataset.r) }); vibrate(30);
+      });
+      break;
+    case 'wager': {
+      const max = Math.max(v.min, v.max);
+      if (wagerVal == null) wagerVal = Math.min(max, Math.max(v.min, Math.round(max / 2 / 5) * 5));
+      if (max <= 0) {
+        S.innerHTML = `<div class="title">${esc(v.title)}</div><div class="sub">You're broke, sweetie, so you're betting $0.<br>Answer anyway for bragging rights.</div><button class="btn" id="lock">OK</button>`;
+        $('#lock').onclick = () => { if (pending) return; pending = true; send({ type: 'wager', amount: 0 }); };
+        break;
+      }
+      S.innerHTML = `<div class="title">${esc(v.title)}</div><div class="sub">${esc(v.sub || '')}</div>
+        <div class="wamt" id="wamt">${money(wagerVal)}</div>
+        <input type="range" id="wr" min="${v.min}" max="${max}" step="5" value="${wagerVal}">
+        <div class="row"><button class="chipbtn" data-w="min">Min</button><button class="chipbtn" data-w="half">Half</button><button class="chipbtn" data-w="max">ALL IN</button></div>
+        <div class="row"><button class="chipbtn" data-w="-100">−100</button><button class="chipbtn" data-w="100">+100</button></div>
+        <button class="btn" id="lock">LOCK IT IN</button>
+        <div class="small">Range ${money(v.min)} – ${money(max)}</div>`;
+      const set = x => { wagerVal = Math.max(v.min, Math.min(max, Math.round(x))); $('#wamt').textContent = money(wagerVal); $('#wr').value = wagerVal; };
+      $('#wr').oninput = e => set(Number(e.target.value));
+      S.querySelectorAll('[data-w]').forEach(b => b.onclick = () => {
+        const w = b.dataset.w;
+        set(w === 'min' ? v.min : w === 'max' ? max : w === 'half' ? Math.round(max / 2) : wagerVal + Number(w));
+      });
+      $('#lock').onclick = () => { if (pending) return; pending = true; send({ type: 'wager', amount: wagerVal }); $('#lock').disabled = true; $('#lock').textContent = 'LOCKED'; vibrate(40); };
+      break;
+    }
+    case 'gameover': {
+      const ord = n => n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
+      S.innerHTML = `<div style="font-size:90px">${v.won ? '🏆' : v.rank === v.of ? '🫠' : '👏'}</div>
+        <div class="big">${v.won ? 'You win!' : 'You finished ' + ord(v.rank) + '.'}</div>
+        <div class="wamt">${money(v.you.score)}</div>
+        <div class="sub">${v.won ? 'Smartest mouth in the room. Insufferable, honestly.' : esc(v.winner) + ' won. Rematch?'}</div>`;
+      break;
+    }
+  }
+}
+function chooseScrew(v) {
+  const o = $('#overlay');
+  o.className = 'show choose';
+  o.innerHTML = `<div class="title">Who do you want to screw?</div><div class="sub">They'll be forced to answer. Wrong = they lose. Right = YOU lose.</div>
+    ${v.targets.map(t => `<button class="btn" style="background:${t.color};box-shadow:0 6px 0 rgba(0,0,0,.4);width:100%;max-width:340px" data-t="${t.i}">${esc(t.name)}</button>`).join('')}
+    <button class="chipbtn" id="nvm">Never mind</button>`;
+  o.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { send({ type: 'screw', target: Number(b.dataset.t) }); o.className = ''; vibrate(80); });
+  $('#nvm').onclick = () => { o.className = ''; };
+}
+
+// countdown bar
+(function tick() {
+  const f = $('#tfill');
+  if (endAt && total) { const left = Math.max(0, endAt - Date.now()); f.style.width = (left / total * 100) + '%'; }
+  else f.style.width = '0';
+  requestAnimationFrame(tick);
+})();
+// keep-alive ping so the TV knows we're still here
+setInterval(() => { if (net && status === 'joined') send({ type: 'ping' }); }, 4000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { keepAwake(); if (net) net.ensure(); } });
+
+// auto-join if we already know our name and the room came from the QR code
+if (name && QS.get('room')) connect(); else render();
+window.__buzzer = { get view() { return view; }, get status() { return status; } };
+</script>
+</body>
+</html>
