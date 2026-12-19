@@ -1,19 +1,39 @@
 /* Smart Mouth — connection layer shared by the TV screen and the phone buzzers.
-   Normal mode: phones talk to the TV directly (WebRTC) using the free PeerJS service
-   to find each other. Test mode (?local=1): tabs in the same browser talk via
-   BroadcastChannel, so you can try the game on one computer with no phones. */
+
+   Normal mode: the TV and the phones each connect OUT to a free public message
+   relay (MQTT over secure WebSockets), the way a chat app works. Nothing has to
+   connect directly between devices, so it works on home Wi-Fi, cellular data,
+   and most guest networks. The TV listens on several relays at once; phones try
+   them in turn until they find the TV.
+
+   Test mode (?local=1): tabs in the same browser talk to each other directly,
+   so you can try the game on one computer with no phones.
+
+   Privacy note: the relays are public test servers. Only player names, answers
+   and scores pass through them — nothing personal. */
 (function (global) {
   'use strict';
-  var PREFIX = 'smartmouth-trivia-v1-';
-  function wantLocal() { return new URLSearchParams(location.search).has('local'); }
-  function peerAvailable() { return typeof global.Peer === 'function'; }
+  var PREFIX = 'smartmouth-trivia/v2/';
+  var BROKERS = global.SMARTMOUTH_BROKERS || [
+    'wss://broker.emqx.io:8084/mqtt',
+    'wss://broker.hivemq.com:8884/mqtt',
+    'wss://test.mosquitto.org:8081/mqtt'
+  ];
+  function qs() { return new URLSearchParams(location.search); }
+  function wantLocal() { return qs().has('local'); }
+  function haveMqtt() { return !!(global.mqtt && typeof global.mqtt.connect === 'function'); }
   function rid() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); }
   function call(fn) { if (typeof fn === 'function') fn.apply(null, [].slice.call(arguments, 1)); }
+  function parse(p) { try { return JSON.parse(typeof p === 'string' ? p : new TextDecoder().decode(p)); } catch (e) { return null; } }
+  function opts(tag) {
+    return { clientId: 'sm' + tag + '_' + rid(), clean: true, connectTimeout: 8000, reconnectPeriod: 3000, keepalive: 30, protocolVersion: 4 };
+  }
 
   /* ---------------- TV side ---------------- */
   function Host(room, handlers) {
-    this.room = room; this.h = handlers || {}; this.conns = new Map(); this.dead = false;
-    this.mode = (wantLocal() || !peerAvailable()) ? 'local' : 'peer';
+    this.room = room; this.h = handlers || {}; this.dead = false;
+    this.route = new Map(); this.clients = []; this.state = [];
+    this.mode = (wantLocal() || !haveMqtt()) ? 'local' : 'relay';
     this.start();
   }
   Host.prototype.start = function () {
@@ -22,46 +42,59 @@
       this.bc = new BroadcastChannel(PREFIX + this.room);
       this.bc.onmessage = function (e) {
         var m = e.data; if (!m || m.to !== 'host' || !m.from) return;
-        self.conns.set(m.from, true); call(self.h.onMessage, m.from, m.msg);
+        call(self.h.onMessage, m.from, m.msg);
       };
       setTimeout(function () { call(self.h.onReady); }, 0);
       return;
     }
-    var peer = this.peer = new Peer(PREFIX + this.room, { debug: 1 });
-    peer.on('open', function () { call(self.h.onReady); });
-    peer.on('connection', function (conn) {
-      conn.on('open', function () { self.conns.set(conn.peer, conn); });
-      conn.on('data', function (d) {
-        if (self.conns.get(conn.peer) !== conn) self.conns.set(conn.peer, conn);
-        call(self.h.onMessage, conn.peer, d);
+    this.base = PREFIX + this.room;
+    var readyFired = false;
+    BROKERS.forEach(function (url, bi) {
+      self.state[bi] = 'connecting';
+      var c;
+      try { c = global.mqtt.connect(url, opts('tv')); } catch (e) { self.state[bi] = 'down'; return; }
+      self.clients[bi] = c;
+      c.on('connect', function () {
+        c.subscribe(self.base + '/h', { qos: 0 }, function (err) {
+          if (err || self.dead) return;
+          self.state[bi] = 'ok';
+          if (!readyFired) { readyFired = true; call(self.h.onReady); }
+          call(self.h.onStatus, self.summary());
+        });
       });
-      var gone = function () {
-        if (self.conns.get(conn.peer) === conn) { self.conns.delete(conn.peer); call(self.h.onLeave, conn.peer); }
-      };
-      conn.on('close', gone); conn.on('error', gone);
+      c.on('message', function (topic, payload) {
+        if (self.dead) return;
+        var m = parse(payload); if (!m || !m.from) return;
+        self.route.set(m.from, bi);          // reply on the relay this phone is using
+        call(self.h.onMessage, m.from, m.msg);
+      });
+      var down = function () { if (self.state[bi] !== 'down') { self.state[bi] = 'down'; call(self.h.onStatus, self.summary()); } };
+      c.on('offline', down); c.on('error', down);
     });
-    peer.on('disconnected', function () {
-      if (self.dead) return;
-      setTimeout(function () { try { if (!peer.destroyed) peer.reconnect(); } catch (e) {} }, 1000);
-    });
-    peer.on('error', function (err) { call(self.h.onError, err || {}); });
+    setTimeout(function () { if (!readyFired && !self.dead) call(self.h.onError, { type: 'network' }); }, 12000);
+  };
+  Host.prototype.summary = function () {
+    var ok = this.state.filter(function (s) { return s === 'ok'; }).length;
+    return { ok: ok, total: BROKERS.length };
   };
   Host.prototype.send = function (id, msg) {
     if (this.dead || !id) return;
     if (this.mode === 'local') { this.bc.postMessage({ to: id, from: 'host', msg: msg }); return; }
-    var c = this.conns.get(id);
-    if (c && c.open) { try { c.send(msg); } catch (e) {} }
+    var bi = this.route.get(id), c = this.clients[bi];
+    if (c && c.connected) { try { c.publish(this.base + '/c/' + id, JSON.stringify({ from: 'host', msg: msg }), { qos: 0 }); } catch (e) {} }
   };
   Host.prototype.destroy = function () {
     this.dead = true;
     try { if (this.bc) this.bc.close(); } catch (e) {}
-    try { if (this.peer) this.peer.destroy(); } catch (e) {}
+    this.clients.forEach(function (c) { try { c && c.end(true); } catch (e) {} });
   };
 
   /* ---------------- Phone side ---------------- */
   function Client(room, handlers) {
-    this.room = room; this.h = handlers || {}; this.dead = false; this.open = false; this.id = rid();
-    this.mode = (wantLocal() || !peerAvailable()) ? 'local' : 'peer';
+    this.room = room; this.h = handlers || {}; this.dead = false; this.open = false; this.linked = false;
+    this.id = rid(); this.base = PREFIX + room;
+    this.mode = (wantLocal() || !haveMqtt()) ? 'local' : 'relay';
+    var b = Number(qs().get('b')); this.bi = (b >= 0 && b < BROKERS.length) ? b : 0;
     this.connect();
   }
   Client.prototype.connect = function () {
@@ -72,70 +105,77 @@
         this.bc = new BroadcastChannel(PREFIX + this.room);
         this.bc.onmessage = function (e) {
           var m = e.data; if (!m || m.from !== 'host' || m.to !== self.id) return;
-          call(self.h.onMessage, m.msg);
+          self.linked = true; call(self.h.onMessage, m.msg);
         };
       }
       this.open = true; setTimeout(function () { call(self.h.onOpen); }, 0);
       return;
     }
-    if (!this.peer || this.peer.destroyed) {
-      var peer = this.peer = new Peer({ debug: 1 });
-      peer.on('open', function () { self.dial(); });
-      peer.on('error', function (err) {
-        if (self.dead) return;
-        var t = err && err.type;
-        call(self.h.onStatus, t === 'peer-unavailable' ? 'noroom' : 'error', t);
-        self.retry(3000);
+    if (this.c) { var old = this.c; this.c = null; try { old.end(true); } catch (e) {} }
+    var c;
+    try { c = this.c = global.mqtt.connect(BROKERS[this.bi], opts('ph')); }
+    catch (e) { call(self.h.onStatus, 'error', 'relay ' + (this.bi + 1)); return this.next(2000); }
+    call(self.h.onStatus, 'relay', 'Connecting to relay ' + (this.bi + 1) + ' of ' + BROKERS.length + '…');
+    clearTimeout(this.ct);
+    this.ct = setTimeout(function () { if (self.c === c && !c.connected && !self.linked) { call(self.h.onStatus, 'error', 'relay ' + (self.bi + 1) + ' timed out'); self.next(0); } }, 9000);
+    c.on('connect', function () {
+      if (self.c !== c) return;
+      clearTimeout(self.ct);
+      c.subscribe(self.base + '/c/' + self.id, { qos: 0 }, function (err) {
+        if (err || self.c !== c) return;
+        self.open = true;
+        if (!self.linked) call(self.h.onStatus, 'relay', 'Connected to relay ' + (self.bi + 1) + ' — looking for the TV…');
+        call(self.h.onOpen);
+        self.watchHost(c);
       });
-      peer.on('disconnected', function () {
-        if (self.dead) return;
-        setTimeout(function () { try { if (!peer.destroyed) peer.reconnect(); } catch (e) {} }, 1000);
-      });
-    } else if (this.peer.open) {
-      this.dial();
-    } else if (this.peer.disconnected) {
-      try { this.peer.reconnect(); } catch (e) {}
-      this.retry(3000);
-    } else {
-      this.retry(2000);
-    }
-  };
-  Client.prototype.dial = function () {
-    var self = this;
-    if (this.dead || (this.conn && this.conn.open)) return;
-    var conn = this.peer.connect(PREFIX + this.room, { reliable: true });
-    this.conn = conn;
-    var to = setTimeout(function () {
-      if (!conn.open && self.conn === conn) { try { conn.close(); } catch (e) {} self.conn = null; self.retry(500); }
-    }, 9000);
-    conn.on('open', function () {
-      clearTimeout(to); if (self.conn !== conn) return;
-      self.open = true; call(self.h.onOpen);
     });
-    conn.on('data', function (d) { if (self.conn === conn) call(self.h.onMessage, d); });
-    var gone = function () {
-      clearTimeout(to); if (self.conn !== conn) return;
-      var was = self.open; self.open = false; self.conn = null;
-      if (was) call(self.h.onClose);
-      self.retry(1500);
-    };
-    conn.on('close', gone); conn.on('error', gone);
+    c.on('message', function (topic, payload) {
+      if (self.c !== c) return;
+      var m = parse(payload); if (!m || m.from !== 'host') return;
+      self.linked = true; clearTimeout(self.ht);
+      call(self.h.onMessage, m.msg);
+    });
+    var fails = 0;
+    c.on('close', function () {
+      // relay refused us before we ever connected: move on quickly
+      if (self.c !== c || self.open || self.linked) return;
+      if (++fails >= 2) { clearTimeout(self.ct); call(self.h.onStatus, 'error', 'relay ' + (self.bi + 1) + ' unavailable'); self.next(0); }
+    });
+    c.on('offline', function () {
+      if (self.c !== c) return;
+      var was = self.open; self.open = false;
+      if (was && self.linked) call(self.h.onClose);
+    });
   };
-  Client.prototype.retry = function (ms) {
+  // If the TV doesn't answer on this relay within a few seconds, try the next relay.
+  Client.prototype.watchHost = function (c) {
+    var self = this; if (this.linked) return;
+    clearTimeout(this.ht);
+    this.ht = setTimeout(function () {
+      if (self.linked || self.dead || self.c !== c) return;
+      call(self.h.onStatus, 'noroom');
+      self.next(0);
+    }, 6000);
+  };
+  Client.prototype.next = function (delay) {
     var self = this; if (this.dead) return;
-    clearTimeout(this.rt); this.rt = setTimeout(function () { self.connect(); }, ms);
+    this.bi = (this.bi + 1) % BROKERS.length;
+    clearTimeout(this.rt); this.rt = setTimeout(function () { self.connect(); }, delay || 0);
   };
-  Client.prototype.ensure = function () { if (!this.open) this.connect(); };
+  Client.prototype.ensure = function () {
+    if (this.mode === 'local' || this.dead) return;
+    if (!this.c || (!this.c.connected && !this.c.reconnecting)) this.connect();
+  };
   Client.prototype.send = function (msg) {
     if (this.dead) return;
     if (this.mode === 'local') { this.bc.postMessage({ to: 'host', from: this.id, msg: msg }); return; }
-    if (this.conn && this.conn.open) { try { this.conn.send(msg); } catch (e) {} }
+    if (this.c && this.c.connected) { try { this.c.publish(this.base + '/h', JSON.stringify({ from: this.id, msg: msg }), { qos: 0 }); } catch (e) {} }
   };
   Client.prototype.destroy = function () {
-    this.dead = true; clearTimeout(this.rt);
+    this.dead = true; clearTimeout(this.rt); clearTimeout(this.ct); clearTimeout(this.ht);
     try { if (this.bc) this.bc.close(); } catch (e) {}
-    try { if (this.peer) this.peer.destroy(); } catch (e) {}
+    try { if (this.c) this.c.end(true); } catch (e) {}
   };
 
-  global.GameNet = { Host: Host, Client: Client, PREFIX: PREFIX };
+  global.GameNet = { Host: Host, Client: Client, PREFIX: PREFIX, BROKERS: BROKERS };
 })(window);

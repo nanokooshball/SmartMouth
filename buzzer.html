@@ -82,7 +82,7 @@ input[type=range]{width:100%;max-width:420px;padding:0;border:none;background:no
 </div>
 <div id="overlay"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.18.0/dist/mqtt.min.js"></script>
 <script src="game-net.js"></script>
 <script>
 'use strict';
@@ -113,8 +113,11 @@ function connect() {
     onMessage: handle,
     onClose() { if (status === 'joined') banner('Connection lost — reconnecting…'); },
     onStatus(s, t) {
-      if (s === 'noroom') { if (status === 'connecting') { errMsg = `Can't find room ${room} yet. Is the TV page open on the lobby screen? Still trying…`; render(); } else banner('Looking for the TV…'); }
-      else if (status === 'connecting') { errMsg = 'Connection trouble (' + (t || 'unknown') + '). Still trying…'; render(); }
+      if (status !== 'connecting') { if (s === 'noroom') banner('Looking for the TV…'); return; }
+      if (s === 'noroom') errMsg = `No answer from room ${room} yet. Make sure the TV is showing the lobby with code ${room}. Trying another relay…`;
+      else if (s === 'relay') errMsg = t;
+      else errMsg = 'Connection trouble (' + (t || 'unknown') + '). Still trying…';
+      render();
     }
   });
   keepAwake();

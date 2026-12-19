@@ -182,7 +182,7 @@ button{font-family:inherit;cursor:pointer}
 </div>
 <div id="confetti"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.18.0/dist/mqtt.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="questions.js"></script>
 <script src="game-net.js"></script>
@@ -639,7 +639,7 @@ function setPhase(p) { G.phase = p; }
 function inGame() { return !['title', 'lobby'].includes(G.phase); }
 
 // ---------- networking ----------
-let net = null, roomCode = '', netStatus = 'connecting', netError = '';
+let net = null, roomCode = '', netStatus = 'connecting', netError = '', netRelay = null;
 function makeCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; let s = ''; for (let i = 0; i < 4; i++) s += A[Math.floor(Math.random() * A.length)]; return s; }
 function startNet() {
   roomCode = sessionStorage.getItem('sm-room') || makeCode();
@@ -647,6 +647,7 @@ function startNet() {
   netStatus = 'connecting'; netError = '';
   net = new GameNet.Host(roomCode, {
     onReady() { netStatus = 'ready'; updateJoinInfo(); },
+    onStatus(s) { netRelay = s; if (s.ok > 0) netStatus = 'ready'; updateJoinInfo(); },
     onMessage: onNetMessage,
     onLeave(cid) { const p = byClient(cid); if (p) { p.connected = false; renderPodiums(); updateLobbySlots(); } },
     onError(err) {
@@ -1174,6 +1175,7 @@ function buzzerUrl() {
   u.search = ''; u.hash = '';
   u.searchParams.set('room', roomCode);
   if (net && net.mode === 'local') u.searchParams.set('local', '1');
+  else if (net && net.state) { const b = net.state.indexOf('ok'); if (b > 0) u.searchParams.set('b', String(b)); }
   return u.href;
 }
 function updateJoinInfo() {
@@ -1185,15 +1187,15 @@ function updateJoinInfo() {
   if (typeof qrcode === 'function') { try { const q = qrcode(0, 'M'); q.addData(url); q.make(); qrEl.innerHTML = q.createSvgTag({ cellSize: 6, margin: 1, scalable: true }); } catch (e) { qrEl.textContent = 'Type the link below'; } }
   else qrEl.textContent = 'QR code unavailable — type the link below';
   const st = $('#netStat');
-  st.textContent = net && net.mode === 'local' ? '🧪 Same-computer test mode' : netStatus === 'ready' ? '🟢 Ready for players' : netStatus === 'error' ? '🔴 Connection problem (' + netError + ')' : '🟡 Connecting…';
+  st.textContent = net && net.mode === 'local' ? '🧪 Same-computer test mode' : netStatus === 'ready' ? '🟢 Ready for players' + (netRelay ? ` (${netRelay.ok}/${netRelay.total} relays online)` : '') : netStatus === 'error' ? '🔴 Connection problem (' + netError + ')' : '🟡 Connecting…';
   const warns = [];
   const isLocalHost = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   if (net && net.mode === 'local') warns.push(`<b>Test mode:</b> open the phone link in extra tabs of <i>this</i> browser to play as several players. <button class="linkbtn" id="openTab">Open a test buzzer tab</button> <button class="linkbtn" id="exitLocal">Leave test mode</button>`);
   else {
     if (location.protocol === 'file:' && !settings.buzzerBase) warns.push(`<b>Heads up:</b> this page was opened straight from a file, so phones can't load the buzzer page. Put the folder on a web host (see README), or try it on this computer first: <button class="linkbtn" id="goLocal">Same-computer test mode</button>`);
     else if (isLocalHost && !settings.buzzerBase) warns.push(`<b>Heads up:</b> phones can't open “localhost”. Open this page using your computer's network address instead (for example http://192.168.1.23:8000), or type that address in the <i>Phone link</i> box.`);
-    if (netStatus === 'error') warns.push(`<b>Can't reach the free connection service</b> that links phones to the TV. Check this computer's internet connection, then reload.`);
-    if (typeof Peer !== 'function') warns.push(`<b>The connection library didn't load</b> (no internet?). Only same-computer test mode will work.`);
+    if (netStatus === 'error') warns.push(`<b>Can't reach any of the free message relays</b> that link phones to the TV. Check this computer's internet connection, then reload. (Some school/work networks block them — try another network.)`);
+    if (typeof mqtt === 'undefined') warns.push(`<b>The connection library didn't load</b> (no internet?). Only same-computer test mode will work.`);
   }
   $('#lobbyWarn').innerHTML = warns.map(w => `<div class="warn">${w}</div>`).join('');
   const ot = document.getElementById('openTab'); if (ot) ot.onclick = () => window.open(buzzerUrl(), '_blank');

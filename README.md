@@ -33,8 +33,9 @@ Open that link on the computer you'll cast from.
    because phones can't open "localhost").
 4. The phones must be on the same Wi-Fi.
 
-> Both options need an internet connection. The phones find the TV through a free matchmaking
-> service (PeerJS). After that, they talk to the TV directly.
+> Both options need an internet connection. The TV and phones pass messages through free public
+> message relays (like a chat app), so phones can be on Wi-Fi or cellular data. Only player names,
+> answers and scores go through them.
 
 ## 2. Cast it to the TV
 
@@ -117,6 +118,6 @@ The timers (how long to buzz, answer and wager) are near the top of `index.html`
 
 - **"No questions loaded"**: `questions.js` has a typo (usually a missing comma or quote), or it isn't in the same folder.
 - **Phones can't open the link**: see step 1. The page must be served from a web address, and on home Wi-Fi it must use your computer's IP address, not `localhost`. You can also type the correct address into the lobby's *Phone link* box.
-- **Phone says "Can't find room"**: make sure the TV page is open on the lobby and the room code matches. If you reload the TV page, phones reconnect on their own.
-- **Red "Connection problem" in the lobby**: the laptop can't reach the internet, or a firewall or school/work network is blocking the matchmaking service. Try another network.
+- **Phone stuck on "Joining room"**: the phone screen now says what step it's on. "No answer from room…" means the TV page isn't open on the lobby or the code doesn't match. Phones try each relay in turn, so give it up to 20 seconds. If you reload the TV page, phones reconnect on their own.
+- **Red "Connection problem" in the lobby**: the laptop can't reach any relay. Check its internet connection; some school/work networks block them, so try another network.
 - **No sound**: click the page once (browsers need a click before playing audio) and check the 🎵 / 🗣️ toolbar buttons.
