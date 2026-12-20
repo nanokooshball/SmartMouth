@@ -9,7 +9,7 @@ A party trivia game for your TV. Up to 4 players buzz in on their phones while
 |---|---|
 | `index.html` | The game show. Open it on a computer and cast it to the TV. |
 | `buzzer.html` | The phone buzzer. Players reach it by scanning the QR code on the TV. |
-| `questions.js` | **The question bank (500 questions). Add your own here.** |
+| `questions.js` | **The question bank (1,000 questions). Add your own here.** |
 | `game-net.js` | Connection code that links the phones to the TV. You don't need to touch it. |
 | `tts-worker.js` | Roxie's TV voice engine. You don't need to touch it. |
 
