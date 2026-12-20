@@ -40,6 +40,8 @@ input:focus{outline:none;border-color:var(--cyan)}
 .buzz{width:min(76vw,52vh);aspect-ratio:1;border-radius:50%;border:none;background:radial-gradient(circle at 35% 28%,rgba(255,255,255,.55),transparent 42%),var(--pc);box-shadow:0 14px 0 rgba(0,0,0,.5),0 0 60px var(--pc);font-family:'Bungee',sans-serif;font-size:min(14vw,9vh);color:#fff;text-shadow:0 4px 0 rgba(0,0,0,.35);transition:transform .05s}
 .buzz.pressed,.buzz:active{transform:translateY(10px);box-shadow:0 4px 0 rgba(0,0,0,.5),0 0 90px var(--pc)}
 .buzz.pressed{filter:brightness(.8)}
+.buzz.locked{filter:grayscale(.9) brightness(.55);box-shadow:0 14px 0 rgba(0,0,0,.5);line-height:1}
+.buzz.locked small{display:block;font-size:.5em;margin-top:8px}
 .qinfo{font-family:'Bungee',sans-serif;font-size:18px;color:var(--cyan)}
 .screwbtn{background:rgba(255,255,255,.1);border:2px dashed rgba(255,255,255,.45);color:#fff;border-radius:14px;padding:12px 18px;font-size:17px;font-weight:900}
 .answers{width:100%;max-width:520px;display:grid;gap:12px}
@@ -98,7 +100,7 @@ if (!pid) { pid = Math.random().toString(36).slice(2) + Date.now().toString(36);
 let name = store.getItem('sm-name') || '';
 let room = (QS.get('room') || store.getItem('sm-room') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
 
-let net = null, status = 'join', view = null, endAt = 0, total = 0, pending = false, wagerVal = null, errMsg = '';
+let net = null, status = 'join', view = null, endAt = 0, total = 0, pending = false, wagerVal = null, errMsg = '', lockEnd = 0;
 
 function vibrate(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
 let wakeLock = null;
@@ -128,7 +130,10 @@ function handle(m) {
     const changed = !view || view.key !== m.key || view.screen !== m.screen;
     status = 'joined'; banner('');
     if (changed) { pending = false; if (m.screen !== 'wager') wagerVal = null; const o = $('#overlay'); if (o.classList.contains('choose')) o.className = ''; }
+    const wasLocked = view && view.screen === 'buzz' && view.locked;
     view = m;
+    lockEnd = m.locked ? Date.now() + (m.lockLeft || 0) : 0;
+    if (changed && wasLocked && m.screen === 'buzz' && !m.locked) vibrate(60);   // buzzers just opened
     if (m.timeLeft != null) { endAt = Date.now() + m.timeLeft; total = m.timeTotal || m.timeLeft; } else { endAt = 0; total = 0; }
     if (changed && ['answer', 'pick', 'wager'].includes(m.screen)) vibrate([80, 40, 80]);
     render();
@@ -196,6 +201,12 @@ function render() {
       S.innerHTML = `<div class="big">${esc(v.msg || 'Eyes on the TV!')}</div><div class="sub">${esc(v.sub || '')}</div>`;
       break;
     case 'buzz':
+      if (v.locked) {
+        S.innerHTML = `<div class="qinfo">${esc(v.category)} · ${money(v.value)}</div>
+          <button class="buzz locked" id="buzz" disabled>WAIT<small data-lockend="${lockEnd}">${Math.max(1, Math.ceil((lockEnd - Date.now()) / 1000))}</small></button>
+          <div class="sub">Read the question on the TV…</div>`;
+        break;
+      }
       S.innerHTML = `<div class="qinfo">${esc(v.category)} · ${money(v.value)}</div>
         <button class="buzz ${pending ? 'pressed' : ''}" id="buzz">${pending ? 'BUZZED!' : 'BUZZ'}</button>
         ${v.canScrew ? `<button class="screwbtn" id="screw">🔩 Screw someone (1 per game)</button>` : ''}`;
@@ -275,6 +286,7 @@ function chooseScrew(v) {
   const f = $('#tfill');
   if (endAt && total) { const left = Math.max(0, endAt - Date.now()); f.style.width = (left / total * 100) + '%'; }
   else f.style.width = '0';
+  document.querySelectorAll('[data-lockend]').forEach(el => { const n = String(Math.max(1, Math.ceil((Number(el.dataset.lockend) - Date.now()) / 1000))); if (el.textContent !== n) el.textContent = n; });
   requestAnimationFrame(tick);
 })();
 // keep-alive ping so the TV knows we're still here

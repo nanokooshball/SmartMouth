@@ -132,6 +132,7 @@ button{font-family:inherit;cursor:pointer}
 .status{text-align:center;font-family:'Bungee',sans-serif;font-size:3.4vh;min-height:4.6vh}
 .timer{height:1.4vh;background:rgba(255,255,255,.12);border-radius:99px;overflow:hidden}
 .timer .bar{height:100%;background:linear-gradient(90deg,var(--cyan),var(--pink));transform-origin:left;animation:shrink linear forwards}
+.timer.lock .bar{background:linear-gradient(90deg,#ffcc33,#ff8a00)}
 @keyframes shrink{from{transform:scaleX(var(--f,1))}to{transform:scaleX(0)}}
 
 /* banners */
@@ -198,6 +199,7 @@ const BOARD_COLS = 6;            // categories per board
 const BUZZ_TIME = 12000;         // ms to buzz in after the question is read
 const REBOUND_TIME = 8000;       // ms to buzz in after someone gets it wrong
 const ANSWER_TIME = 8000;        // ms to answer after buzzing
+const READ_LOCK_TIME = 5000;     // ms after a question appears before anyone can buzz
 const SASS_BOMB_TIME = 15000;    // ms to answer a Sass Bomb
 const WAGER_TIME = 30000;        // ms to place a wager
 const FINAL_ANSWER_TIME = 30000; // ms to answer the final question
@@ -221,7 +223,7 @@ function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h
 
 // ---------- settings ----------
 const SETTINGS_KEY = 'smartmouth-settings-v1';
-const settings = Object.assign({ rounds: 2, voiceName: '', voiceOn: true, readChoices: false, musicVol: 45, musicOn: true, buzzerBase: '' },
+const settings = Object.assign({ rounds: 2, voiceChoice: '', voiceOn: true, readChoices: false, musicVol: 45, musicOn: true, musicStyle: 'shuffle', buzzerBase: '' },
   (() => { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (e) { return {}; } })());
 function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {} }
 
@@ -409,7 +411,7 @@ function hostSvg() {
    AUDIO — all music and sound effects are generated live (no files)
    ===================================================================== */
 const Sound = (() => {
-  let ctx = null, master, musicBus, sfxBus, noiseBuf;
+  let ctx = null, master, musicBus, sfxBus, voiceBus, noiseBuf;
   let ducked = false, track = null, trackName = null, stepIdx = 0, nextT = 0, iv = null;
   const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 
@@ -422,6 +424,7 @@ const Sound = (() => {
     comp.connect(master); master.connect(ctx.destination);
     musicBus = ctx.createGain(); musicBus.connect(comp);
     sfxBus = ctx.createGain(); sfxBus.gain.value = 0.75; sfxBus.connect(comp);
+    voiceBus = ctx.createGain(); voiceBus.gain.value = 1.3; voiceBus.connect(comp);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     applyMusicGain(true);
@@ -492,8 +495,10 @@ const Sound = (() => {
   function block(t, out, vol) { osc('sine', 1250, t, 0.05, out, vol); }
 
   // ---- music tracks (16 steps per bar) ----
+  const swing = (s, bpm, amt) => (s % 4 === 2 ? amt * 60 / bpm / 4 : 0);   // delay off-beat 8ths
+  const crackle = (t, o) => { if (Math.random() < 0.35) noise(t + Math.random() * 0.1, o, 'highpass', 3000, 0.02 + Math.random() * 0.03, 0.012); };
   const TRACKS = {
-    groove: { bpm: 112, step(i, t, o) {           // funky lobby / board groove
+    funk: { bpm: 112, step(i, t, o) {             // funky groove
       const s = i % 16, bar = Math.floor(i / 16) % 4, cyc = Math.floor(i / 64) % 2;
       const chords = [[64, 67, 71, 74], [61, 64, 67, 69], [60, 64, 67, 71], [59, 63, 66, 69]];
       const roots = [40, 45, 48, 47];
@@ -509,6 +514,65 @@ const Sound = (() => {
         if (mel[s]) lead(t, o, mel[s], 0.16, 0.045);
       }
     }},
+    disco: { bpm: 118, step(i, t, o) {            // four-on-the-floor disco
+      const s = i % 16, bar = Math.floor(i / 16) % 4;
+      const roots = [45, 50, 43, 48];                 // Am7 Dm7 G Cmaj7
+      const chords = [[60, 64, 67, 69], [60, 62, 65, 69], [59, 62, 67, 71], [59, 64, 67, 71]];
+      if (s % 4 === 0) kick(t, o, 0.9);
+      if (s === 4 || s === 12) { snare(t, o, 0.32); noise(t, o, 'bandpass', 1200, 0.22, 0.12, 1.5); }
+      if (s % 4 === 2) hat(t, o, 0.11, true); else hat(t, o, 0.035);
+      if (s % 2 === 0) bass(t, o, roots[bar] + (s % 4 === 2 ? 12 : 0), 0.12, 0.3);
+      if (s === 3 || s === 6 || s === 11) stab(t, o, chords[bar].map(n => n + 12), 0.09, 0.04, 3500);
+      if (bar === 3 && s >= 8 && s % 2 === 0) lead(t, o, [81, 79, 76, 74][(s - 8) / 2], 0.14, 0.04);
+    }},
+    synthwave: { bpm: 96, step(i, t, o) {         // 80s synthwave
+      const s = i % 16, bar = Math.floor(i / 16) % 4, spb = 60 / 96;
+      const roots = [45, 41, 48, 43];                 // Am F C G
+      const chords = [[57, 60, 64], [57, 60, 65], [55, 60, 64], [55, 59, 62]];
+      if (s === 0 || s === 8 || s === 10) kick(t, o, 0.85);
+      if (s === 4 || s === 12) { snare(t, o, 0.45); noise(t, o, 'lowpass', 5000, 0.16, 0.35); }
+      if (s % 2 === 0) hat(t, o, 0.05);
+      bass(t, o, roots[bar] + (s % 2 ? 12 : 0), 0.11, 0.2);
+      if (s === 0) pad(t, o, chords[bar], spb * 4 * 0.98, 0.04);
+      if (s % 2 === 0) pluck(t, o, chords[bar][(s / 2) % 3] + 24, 0.18, 0.035);
+    }},
+    lofi: { bpm: 78, step(i, t, o) {              // lo-fi chill
+      const s = i % 16, bar = Math.floor(i / 16) % 4, d = swing(s, 78, 0.55);
+      const roots = [38, 43, 36, 45];                 // Dm9 G13 Cmaj9 A7
+      const chords = [[60, 64, 65, 69], [59, 64, 65, 69], [59, 62, 64, 67], [61, 64, 67, 70]];
+      if (s === 0 || s === 7 || s === 10) kick(t + d, o, 0.7);
+      if (s === 4 || s === 12) snare(t, o, 0.18);
+      if (s % 2 === 0) hat(t + d, o, s % 4 === 0 ? 0.05 : 0.03);
+      if (s === 0 || s === 10) chords[bar].forEach(m => bell(t + d + Math.random() * 0.02, o, m, 1.3, 0.035));
+      if (s === 0 || s === 6 || s === 10) bass(t + d, o, roots[bar] + (s === 6 ? 7 : 0), 0.35, 0.22);
+      if (bar % 2 === 1 && (s === 12 || s === 14)) bell(t + d, o, chords[bar][3] + 12 - (s === 14 ? 3 : 0), 0.6, 0.03);
+      crackle(t, o);
+    }},
+    swing: { bpm: 140, step(i, t, o) {            // swing jazz
+      const s = i % 16, bar = Math.floor(i / 16) % 4, d = swing(s, 140, 0.66);
+      const walk = [[38, 41, 45, 48], [43, 47, 50, 49], [36, 40, 43, 44], [45, 49, 52, 50]];   // Dm7 G7 Cmaj7 A7
+      const comps = [[60, 65, 69], [59, 65, 69], [59, 64, 67], [61, 67, 70]];
+      if (s % 4 === 0) bass(t, o, walk[bar][s / 4] + 12, 0.3, 0.26);
+      if (s % 4 === 0) hat(t, o, 0.07, true);
+      if (s % 8 === 6) hat(t + d, o, 0.05, true);
+      if (s === 4 || s === 12) hat(t, o, 0.06);
+      if (s === 6 || (s === 14 && bar % 2 === 0)) stab(t + d, o, comps[bar], 0.12, 0.035, 1800);
+      if (s === 0 && bar === 0) kick(t, o, 0.4);
+      if (bar === 3 && (s === 2 || s === 10)) snare(t + d, o, 0.06);
+    }},
+    chiptune: { bpm: 140, step(i, t, o) {         // 8-bit video game
+      const s = i % 16, bar = Math.floor(i / 16) % 4, cyc = Math.floor(i / 64) % 2;
+      const roots = [48, 45, 41, 43];                 // C Am F G
+      const tri = [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]];
+      if (s % 4 === 0) osc('triangle', mtof(roots[bar]), t, 0.2, o, 0.22);
+      if (s % 4 === 2) osc('triangle', mtof(roots[bar] + 12), t, 0.12, o, 0.16);
+      if (s === 0 || s === 8) noise(t, o, 'lowpass', 400, 0.4, 0.08);
+      if (s === 4 || s === 12) noise(t, o, 'bandpass', 2500, 0.25, 0.08, 1);
+      if (s % 2 === 1) noise(t, o, 'highpass', 9000, 0.04, 0.02);
+      osc('square', mtof(tri[bar][s % 3] + 12), t, 0.06, o, 0.018);
+      const mel = cyc ? [72, 0, 76, 0, 79, 0, 76, 74, 72, 0, 74, 0, 76, 0, 0, 0] : [79, 0, 79, 81, 79, 0, 76, 0, 77, 0, 76, 0, 74, 0, 72, 0];
+      if (bar >= 2 && mel[s]) osc('square', mtof(mel[s] - (bar === 3 ? 2 : 0)), t, 0.1, o, 0.04);
+    }},
     think: { bpm: 120, step(i, t, o) {            // tense "thinking" music
       const s = i % 16, bar = Math.floor(i / 16) % 4;
       const arps = [[57, 60, 64, 69], [57, 60, 64, 69], [53, 57, 60, 65], [52, 56, 59, 64]];
@@ -519,6 +583,15 @@ const Sound = (() => {
       if (s % 4 === 0) bass(t, o, roots[bar], 0.14, 0.2);
       hat(t, o, 0.03);
     }},
+    think2: { bpm: 100, step(i, t, o) {           // ticking-clock suspense
+      const s = i % 16, bar = Math.floor(i / 16) % 4;
+      const roots = [40, 40, 41, 39];
+      if (s % 4 === 0) osc('sine', s % 8 === 0 ? 1400 : 1050, t, 0.04, o, 0.12);
+      if (s === 0) { bass(t, o, roots[bar], 1.0, 0.28); kick(t, o, 0.5); }
+      if (s === 8) kick(t, o, 0.35);
+      if (s === 6 || s === 14) pluck(t, o, roots[bar] + 27 + (bar === 3 ? 1 : 0), 0.3, 0.035);
+      if (s === 0 && bar === 3) pad(t, o, [64, 67, 70], 2.2, 0.03);
+    }},
     final: { bpm: 84, step(i, t, o) {             // dramatic final round
       const s = i % 16, bar = Math.floor(i / 16) % 4, spb = 60 / 84;
       const chords = [[62, 65, 69], [58, 62, 65], [55, 58, 62], [57, 61, 64]];
@@ -528,8 +601,20 @@ const Sound = (() => {
       if (s === 4 || s === 12) snare(t, o, 0.12);
       if (s === 0 || s === 6 || s === 12) bell(t, o, chords[bar][(s / 6) % 3] + 12, 0.9, 0.06);
       if (s % 2 === 0) hat(t, o, 0.03);
-    }}
+    }},
   };
+  const GROOVES = ['funk', 'disco', 'synthwave', 'lofi', 'swing', 'chiptune'];
+  const THINKS = ['think', 'think2'];
+  let groove = GROOVES[Math.floor(Math.random() * GROOVES.length)], thinkTrack = 'think', alias = null;
+  if (settings.musicStyle && settings.musicStyle !== 'shuffle' && TRACKS[settings.musicStyle]) groove = settings.musicStyle;
+  // pick new background + thinking music (different from last time when shuffling)
+  function reshuffle() {
+    const style = settings.musicStyle || 'shuffle';
+    if (style !== 'shuffle' && TRACKS[style]) groove = style;
+    else { const opts = GROOVES.filter(g => g !== groove); groove = opts[Math.floor(Math.random() * opts.length)]; }
+    thinkTrack = THINKS[Math.floor(Math.random() * THINKS.length)];
+    if (ctx && (alias === 'groove' || alias === 'think')) music(alias);
+  }
   function schedule() {
     if (!ctx || !track) return;
     const spb = 60 / track.bpm / 4;
@@ -540,8 +625,10 @@ const Sound = (() => {
   }
   function music(name) {
     if (!ensure()) return;
-    if (name === trackName) return;
-    trackName = name; track = TRACKS[name] || null; stepIdx = 0; nextT = ctx.currentTime + 0.08;
+    alias = name;
+    const real = name === 'groove' ? groove : name === 'think' ? thinkTrack : name;
+    if (real === trackName) return;
+    trackName = real; track = TRACKS[real] || null; stepIdx = 0; nextT = ctx.currentTime + 0.08;
     if (!iv) iv = setInterval(schedule, 25);
   }
 
@@ -553,6 +640,7 @@ const Sound = (() => {
     screw() { const t = ctx.currentTime; osc('sine', 1500, t, 0.65, sfxBus, 0.3, { slideTo: 160 }); const o = osc('sine', 200, t + 0.65, 0.6, sfxBus, 0.35); const l = ctx.createOscillator(), lg = ctx.createGain(); l.frequency.value = 14; lg.gain.value = 60; l.connect(lg); lg.connect(o.frequency); l.start(t + 0.65); l.stop(t + 1.3); },
     bomb() { const t = ctx.currentTime; noise(t, sfxBus, 'bandpass', 200, 0.5, 1.1, 2, 5000); osc('sawtooth', 80, t, 1.1, sfxBus, 0.12, { slideTo: 800 }); kick(t + 1.1, sfxBus, 1); noise(t + 1.1, sfxBus, 'lowpass', 3000, 0.6, 0.9); },
     tick() { block(ctx.currentTime, sfxBus, 0.2); },
+    open() { const t = ctx.currentTime; bell(t, sfxBus, 88, 0.25, 0.22); bell(t + 0.1, sfxBus, 93, 0.4, 0.22); },
     timeup() { const t = ctx.currentTime; [880, 740, 587].forEach((f, i) => osc('square', f, t + i * 0.18, 0.15, sfxBus, 0.16)); },
     join() { const t = ctx.currentTime; osc('triangle', 660, t, 0.12, sfxBus, 0.3); osc('triangle', 990, t + 0.1, 0.2, sfxBus, 0.3); },
     select() { osc('triangle', 880, ctx.currentTime, 0.18, sfxBus, 0.3, { slideTo: 1500 }); },
@@ -568,22 +656,111 @@ const Sound = (() => {
   };
   function play(name, arg) { if (!ensure()) return; try { FX[name] && FX[name](arg); } catch (e) {} }
   function duck(on) { ducked = !!on; applyMusicGain(); }
-  return { ensure, music, play, duck, applyMusicGain };
+  // Roxie's TV voice: audio generated in the page, so it is included when the tab is cast
+  function playVoice(pcm, sampleRate) {
+    if (!ensure()) return null;
+    const b = ctx.createBuffer(1, pcm.length, sampleRate); b.copyToChannel(pcm, 0);
+    const src = ctx.createBufferSource(); src.buffer = b; src.connect(voiceBus); src.start();
+    return src;
+  }
+  return { ensure, music, play, duck, applyMusicGain, reshuffle, playVoice, GROOVES, current: () => groove };
 })();
 
 /* =====================================================================
-   VOICE — Roxie speaks with the browser's built-in text-to-speech
+   VOICE — Roxie speaks.
+   TV voice (default): a neural voice generated inside the page by tts-worker.js,
+   so it plays through the TV when the tab is cast. Downloads once (~60 MB).
+   Laptop voice (fallback): the browser's built-in speech, laptop speakers only.
    ===================================================================== */
+const TV_VOICES = [
+  ['en_US-hfc_female-medium', 'Roxie · American (default)'],
+  ['en_US-amy-medium', 'Roxie · Amy (American)'],
+  ['en_US-kristin-medium', 'Roxie · Kristin (American)'],
+  ['en_GB-jenny_dioco-medium', 'Roxie · Jenny (British)'],
+  ['en_GB-cori-medium', 'Roxie · Cori (British)']
+];
+const Neural = {
+  worker: null, voice: null, state: 'idle', progress: 0, mb: 0, error: '', seq: 0,
+  pending: new Map(), cache: new Map(), queue: [], busy: false, sampleWhenReady: false,
+  start(voice) {
+    if (SPEED > 1 || QS.has('novoice')) { this.state = 'off'; return; }   // automated tests
+    if (this.voice === voice && (this.state === 'ready' || this.state === 'loading')) return;
+    this.reset();
+    this.voice = voice; this.state = 'loading'; this.progress = 0; this.mb = 0; this.error = '';
+    try { this.worker = new Worker('tts-worker.js'); }
+    catch (e) { this.fail('this browser cannot run the voice engine'); return; }
+    this.worker.onmessage = e => this.onMsg(e.data);
+    this.worker.onerror = e => { if (e.preventDefault) e.preventDefault(); this.fail('voice engine failed to start'); };
+    this.call({ cmd: 'load', voice }).then(() => {
+      if (this.voice !== voice) return;
+      this.state = 'ready'; updateVoiceStatus(); prefetchStandardLines(); this.pump();
+      if (this.sampleWhenReady) { this.sampleWhenReady = false; say("How do I sound, darling? Fabulous, obviously."); }
+    }, err => { if (this.voice === voice) this.fail(err); });
+    updateVoiceStatus();
+  },
+  reset() {
+    if (this.worker) { try { this.worker.terminate(); } catch (e) {} }
+    this.worker = null; this.busy = false;
+    this.pending.forEach(p => p.reject('reset')); this.pending.clear();
+    this.queue.forEach(j => j.reject('reset')); this.queue = []; this.cache.clear();
+  },
+  fail(msg) {
+    this.state = 'failed'; this.error = String(msg || 'unknown error');
+    console.warn('TV voice unavailable, using laptop voice:', this.error);
+    this.queue.forEach(j => j.reject(msg)); this.queue = []; updateVoiceStatus();
+  },
+  call(msg) {
+    return new Promise((resolve, reject) => {
+      const id = ++this.seq; this.pending.set(id, { resolve, reject });
+      this.worker.postMessage(Object.assign({ id }, msg));
+    });
+  },
+  onMsg(d) {
+    if (d.progress != null) { this.progress = d.progress; this.mb = d.mb; updateVoiceStatus(); return; }
+    const p = this.pending.get(d.id); if (!p) return; this.pending.delete(d.id);
+    if (d.error) p.reject(d.error); else p.resolve(d);
+  },
+  // Promise of {pcm, sampleRate}. Lower prio number = more urgent. Results are cached.
+  synth(text, prio) {
+    if (this.state !== 'ready' && this.state !== 'loading') return Promise.reject('unavailable');
+    let entry = this.cache.get(text);
+    if (entry) { if (entry.job && prio < entry.job.prio) entry.job.prio = prio; return entry.promise; }
+    entry = { job: null };
+    entry.promise = new Promise((resolve, reject) => { entry.job = { text, prio, resolve, reject }; this.queue.push(entry.job); });
+    entry.promise.then(() => { entry.job = null; }, () => { if (this.cache.get(text) === entry) this.cache.delete(text); });
+    this.cache.set(text, entry);
+    if (this.cache.size > 500) { for (const [k, v] of this.cache) { if (!v.job) { this.cache.delete(k); break; } } }
+    this.pump();
+    return entry.promise;
+  },
+  pump() {
+    if (this.state !== 'ready' || this.busy || !this.queue.length) return;
+    this.queue.sort((a, b) => a.prio - b.prio);
+    const job = this.queue.shift(); this.busy = true;
+    this.call({ cmd: 'speak', text: job.text, speed: 1.08 })
+      .then(d => job.resolve({ pcm: d.pcm, sampleRate: d.sampleRate }), err => job.reject(err))
+      .finally(() => { this.busy = false; this.pump(); });
+  }
+};
+// Get lines ready ahead of time so Roxie answers without a pause.
+function prefetch(text, prio) { if (Voice.engine() === 'tv') Neural.synth(Voice.speakable(text), prio == null ? 5 : prio).catch(() => {}); return text; }
+function pre(key, vars, prio) { return prefetch(line(key, vars), prio == null ? 1 : prio); }
+function prefetchStandardLines() { ['start', 'round1', 'round2', 'rebound', 'nobody', 'roundEnd', 'finalIntro', 'finalAsk', 'finalReveal'].forEach(k => LINES[k].forEach(l => prefetch(l, 6))); }
+
 const PREFERRED_VOICES = ['Aria Online', 'Jenny Online', 'Ava Online', 'Emma Online', 'Google UK English Female', 'Samantha', 'Karen', 'Moira', 'Tessa', 'Google US English', 'Zira'];
 const Voice = {
-  voices: [], current: null, _done: null, _keep: null, capToken: 0,
+  voices: [], current: null, _done: null, _keep: null, _src: null, capToken: 0,
   init() {
+    if (this.engine() === 'tv') Neural.start(this.tvVoiceId());
     if (!('speechSynthesis' in window)) return;
     const load = () => { this.voices = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)); this.choose(); populateVoiceSelect(); };
     load(); speechSynthesis.onvoiceschanged = load;
   },
+  engine() { if (!settings.voiceOn) return 'off'; return String(settings.voiceChoice || '').startsWith('sys:') ? 'laptop' : 'tv'; },
+  tvVoiceId() { const c = String(settings.voiceChoice || ''); const id = c.startsWith('tv:') ? c.slice(3) : ''; return TV_VOICES.some(v => v[0] === id) ? id : TV_VOICES[0][0]; },
   choose() {
-    const vs = this.voices; let v = settings.voiceName && vs.find(x => x.name === settings.voiceName);
+    const c = String(settings.voiceChoice || ''); const name = c.startsWith('sys:') ? c.slice(4) : '';
+    const vs = this.voices; let v = name && vs.find(x => x.name === name);
     if (!v) for (const p of PREFERRED_VOICES) { v = vs.find(x => x.name.includes(p)); if (v) break; }
     this.current = v || vs.find(x => /en[-_]US/i.test(x.lang)) || vs[0] || null;
   },
@@ -601,24 +778,41 @@ const Voice = {
       const done = () => {
         if (finished) return; finished = true; clearTimeout(fb);
         if (this._done === done) this._done = null;
-        setTalking(false); Sound.duck(false);
+        this._src = null; setTalking(false); Sound.duck(false);
         if (caption) hideCaptionSoon();
         resolve();
       };
       this._done = done;
-      setTalking(true);
-      const canSpeak = settings.voiceOn && 'speechSynthesis' in window && SPEED === 1;
-      if (!canSpeak) { fb = setTimeout(done, T(this.readTime(text))); return; }
-      const u = new SpeechSynthesisUtterance(this.speakable(text));
-      if (this.current) { u.voice = this.current; u.lang = this.current.lang; }
-      u.rate = 1.06; u.pitch = 1.15; u.volume = 1;
-      u.onend = done; u.onerror = done; this._keep = u;
-      fb = setTimeout(done, this.readTime(text) * 2.2 + 5000);
-      Sound.duck(true);
-      setTimeout(() => { if (!finished) { try { speechSynthesis.speak(u); } catch (e) { done(); } } }, 60);
+      const laptop = () => {               // browser speech: laptop speakers only
+        setTalking(true);
+        if (!('speechSynthesis' in window)) { fb = setTimeout(done, this.readTime(text)); return; }
+        const u = new SpeechSynthesisUtterance(this.speakable(text));
+        if (this.current) { u.voice = this.current; u.lang = this.current.lang; }
+        u.rate = 1.06; u.pitch = 1.15; u.volume = 1;
+        u.onend = done; u.onerror = done; this._keep = u;
+        fb = setTimeout(done, this.readTime(text) * 2.2 + 5000);
+        Sound.duck(true);
+        setTimeout(() => { if (!finished) { try { speechSynthesis.speak(u); } catch (e) { done(); } } }, 60);
+      };
+      const eng = this.engine();
+      if (eng === 'off' || SPEED > 1) { setTalking(true); fb = setTimeout(done, T(this.readTime(text))); return; }
+      if (eng === 'tv' && Neural.state === 'ready') {
+        fb = setTimeout(done, 15000);      // safety net if the voice engine stalls
+        Neural.synth(this.speakable(text), 0).then(r => {
+          if (finished) return;
+          const src = Sound.playVoice(r.pcm, r.sampleRate);
+          if (!src) { done(); return; }
+          this._src = src; setTalking(true); Sound.duck(true);
+          clearTimeout(fb); fb = setTimeout(done, r.pcm.length / r.sampleRate * 1000 + 2500);
+          src.onended = done;
+        }, () => { if (!finished) { clearTimeout(fb); laptop(); } });
+        return;
+      }
+      laptop();                              // TV voice still downloading, failed, or laptop voice chosen
     });
   },
   stop() {
+    if (this._src) { try { this._src.onended = null; this._src.stop(); } catch (e) {} this._src = null; }
     try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) {}
     if (this._done) this._done();
   }
@@ -690,6 +884,7 @@ function handleJoin(cid, msg) {
         score: 0, screw: true, connected: true, lastSeen: Date.now() };
   G.players.push(p);
   Sound.play('join');
+  LINES.buzz.forEach(l => prefetch(fill(l, { name: p.name }), 4));
   updateLobbySlots(); renderPodiums(); sendView(p);
   if (G.phase === 'lobby') say(line('join', { name: p.name }));
   else if (inGame()) showCaption(line('lateJoin', { name: p.name }));
@@ -722,7 +917,8 @@ function viewFor(p) {
     case 'question':
       if (cur.lockedOut.has(p)) { v.msg = 'Locked out!'; v.sub = 'You had your shot. Sit there and think about what you did.'; v.key = 'locked-' + cur.id; }
       else {
-        v.screen = 'buzz'; v.key = 'buzz-' + cur.id + '-' + cur.lockedOut.size;
+        v.screen = 'buzz'; v.key = 'buzz-' + cur.id + '-' + cur.lockedOut.size + (cur.lockUntil ? '-L' : '');
+        v.locked = !!cur.lockUntil; v.lockLeft = cur.lockUntil ? Math.max(0, cur.lockUntil - Date.now()) : 0;
         v.category = cur.category; v.value = cur.value; v.timeLeft = tl(cur.deadline); v.timeTotal = cur.deadlineTotal;
         v.targets = G.players.filter(x => x !== p && !cur.lockedOut.has(x)).map(x => ({ i: G.players.indexOf(x), name: x.name, color: COLORS[x.color].hex }));
         v.canScrew = p.screw && v.targets.length > 0;
@@ -804,7 +1000,7 @@ function buildBoard(round) {
   return { cats, cells };
 }
 function cellsLeft() { return G.board.cells.reduce((n, col) => n + col.filter(c => c && !c.used).length, 0); }
-function clearTimers() { if (G.cur) clearTimeout(G.cur.timer); if (G.final) clearTimeout(G.final.timer); }
+function clearTimers() { if (G.cur) { clearTimeout(G.cur.timer); clearTimeout(G.cur.lockTimer); } if (G.final) clearTimeout(G.final.timer); }
 
 async function startGame() {
   if (!G.players.length || !BANK.length) return;
@@ -818,8 +1014,9 @@ async function startGame() {
 }
 async function roundIntro(ep, first) {
   G.board = buildBoard(G.round);
+  if (!settings.readChoices) G.board.cells.forEach(col => col.forEach(c => { if (c) prefetch(c.q.question, 3); }));
   setPhase('roundIntro'); renderAll(); syncPhones();
-  Sound.music('groove'); Sound.play('reveal');
+  Sound.reshuffle(); Sound.music('groove'); Sound.play('reveal');
   if (first) { await say(line('start')); if (ep !== G.epoch) return; }
   await say(line(G.round === 1 ? 'round1' : 'round2')); if (ep !== G.epoch) return;
   G.board.showCats = true; renderAll();
@@ -832,7 +1029,9 @@ function goBoard(ep) {
   if (!G.players.includes(G.control)) G.control = G.players[0];
   setPhase('board'); G.cur = null; renderAll(); syncPhones();
   Sound.music('groove');
-  say(line('pick', { name: G.control.name }));
+  const np = G.nextPick && G.nextPick.p === G.control ? G.nextPick.text : line('pick', { name: G.control.name });
+  G.nextPick = null;
+  say(np);
 }
 function pickCell(col, row, by) {
   if (G.phase !== 'board') return;
@@ -854,14 +1053,25 @@ function setDeadline(obj, ms) { obj.deadline = Date.now() + T(ms); obj.deadlineT
 async function startQuestion(cell, ep) {
   const cur = G.cur = newCur(cell, cell.q);
   markUsed(cell.q);
-  setPhase('question'); renderAll(); syncPhones();
-  Sound.music('think');
-  await wait(500); if (ep !== G.epoch || G.cur !== cur) return;
   let text = cur.q.question;
   if (settings.readChoices) text += ' Is it: ' + cur.choices.map((c, i) => LETTERS[i] + ', ' + c).join('. ') + '?';
+  prefetch(text, 0);
+  cur.revealLine = pre('reveal', { answer: cur.choices[cur.correct] }, 2);
+  // nobody can buzz for the first few seconds, so everyone actually reads the question
+  cur.lockUntil = Date.now() + T(READ_LOCK_TIME); cur.lockTotal = T(READ_LOCK_TIME);
+  setPhase('question'); renderAll(); syncPhones();
+  Sound.music('think');
+  cur.lockTimer = setTimeout(() => {
+    if (G.cur !== cur) return;
+    cur.lockUntil = 0;
+    if (G.phase !== 'question') return;
+    Sound.play('open');
+    if (cur.readDone) openBuzz(cur, BUZZ_TIME); else { renderAll(); syncPhones(); }
+  }, T(READ_LOCK_TIME));
+  await wait(300); if (ep !== G.epoch || G.cur !== cur) return;
   await say(text, { caption: false });
   if (ep !== G.epoch || G.cur !== cur) return;
-  if (G.phase === 'question' && !cur.readDone) { cur.readDone = true; openBuzz(cur, BUZZ_TIME); }
+  if (G.phase === 'question' && !cur.readDone) { cur.readDone = true; if (!cur.lockUntil) openBuzz(cur, BUZZ_TIME); }
 }
 function openBuzz(cur, ms) {
   clearTimeout(cur.timer); setDeadline(cur, ms); renderAll(); syncPhones();
@@ -869,21 +1079,23 @@ function openBuzz(cur, ms) {
 }
 function handleBuzz(p) {
   const cur = G.cur;
-  if (G.phase !== 'question' || !cur || cur.lockedOut.has(p)) return;
+  if (G.phase !== 'question' || !cur || cur.lockUntil || cur.lockedOut.has(p)) return;
   clearTimeout(cur.timer); cur.readDone = true; Voice.stop();
   cur.buzzer = p; cur.screwer = null;
   Sound.play('buzz', p.color);
   beginAnswer(cur, ANSWER_TIME);
   say(line('buzz', { name: p.name }));
+  cur.lines = { right: pre('correct', { name: p.name }), wrong: pre('wrong', { name: p.name }), timeout: pre('timeout', { name: p.name }, 2) };
 }
 function handleScrew(p, targetIdx) {
   const cur = G.cur; const t = G.players[targetIdx];
-  if (G.phase !== 'question' || !cur || !p.screw || !t || t === p || cur.lockedOut.has(t) || cur.lockedOut.has(p)) return;
+  if (G.phase !== 'question' || !cur || cur.lockUntil || !p.screw || !t || t === p || cur.lockedOut.has(t) || cur.lockedOut.has(p)) return;
   p.screw = false; clearTimeout(cur.timer); cur.readDone = true; Voice.stop();
   cur.buzzer = t; cur.screwer = p;
   Sound.play('screw');
   beginAnswer(cur, ANSWER_TIME + 3000);
   say(line('screw', { screwer: p.name, name: t.name }));
+  cur.lines = { right: pre('screwBackfire', { name: t.name, screwer: p.name }), wrong: pre('screwWorked', { name: t.name, screwer: p.name }), timeout: pre('timeout', { name: t.name }, 2) };
 }
 function beginAnswer(cur, ms) {
   setPhase('answering'); clearTimeout(cur.timer); setDeadline(cur, ms);
@@ -911,14 +1123,16 @@ async function resolveAnswer(cur, p, idx) {
     G.control = p; cur.revealed = true;
     Sound.play('correct'); renderAll(); flashPodium(p, 'good'); sendResult(p, true, cur.value);
     if (cur.screwer) { flashPodium(cur.screwer, 'bad'); sendResult(cur.screwer, false, -cur.value); }
-    await say(cur.screwer ? line('screwBackfire', { name: p.name, screwer: cur.screwer.name }) : line('correct', { name: p.name }));
+    await say(cur.lines ? cur.lines.right : cur.screwer ? line('screwBackfire', { name: p.name, screwer: cur.screwer.name }) : line('correct', { name: p.name }));
     return finishQuestion(cur, ep);
   }
   p.score -= cur.value;
   if (idx != null) cur.eliminated.add(idx);
   cur.lockedOut.add(p);
   Sound.play(idx == null ? 'timeup' : 'wrong'); renderAll(); flashPodium(p, 'bad'); sendResult(p, false, -cur.value);
-  const msg = idx == null ? line('timeout', { name: p.name })
+  const L = cur.lines; cur.lines = null;
+  const msg = L ? (idx == null ? L.timeout : L.wrong)
+            : idx == null ? line('timeout', { name: p.name })
             : cur.screwer ? line('screwWorked', { name: p.name, screwer: cur.screwer.name })
             : line('wrong', { name: p.name });
   await say(msg); if (ep !== G.epoch) return;
@@ -941,11 +1155,12 @@ async function nobodyBuzzed(cur, ep) {
 async function revealAndFinish(cur, ep) {
   setPhase('judging'); cur.revealed = true; renderAll(); syncPhones();
   Sound.play('reveal');
-  await say(line('reveal', { answer: cur.choices[cur.correct] })); if (ep !== G.epoch) return;
+  await say(cur.revealLine || line('reveal', { answer: cur.choices[cur.correct] })); if (ep !== G.epoch) return;
   finishQuestion(cur, ep);
 }
 async function finishQuestion(cur, ep) {
   renderPodiums();
+  if (G.control && cellsLeft() > 0) G.nextPick = { p: G.control, text: pre('pick', { name: G.control.name }) };
   await wait(1300); if (ep !== G.epoch) return;
   goBoard(ep);
 }
@@ -955,10 +1170,11 @@ async function bombFlow(cell, ep) {
   const p = G.control;
   const cur = G.cur = newCur(cell, cell.q);
   cur.isBomb = true; cur.buzzer = p;
+  const bombLine = pre('bombIntro', { name: p.name }, 0);
   setPhase('bombIntro'); renderAll(); syncPhones();
   Sound.music(null); Sound.play('bomb');
   await wait(1200); if (ep !== G.epoch) return;
-  await say(line('bombIntro', { name: p.name })); if (ep !== G.epoch) return;
+  await say(bombLine); if (ep !== G.epoch) return;
   cur.wagerMin = 5; cur.wagerMax = Math.max(p.score, G.round === 1 ? 500 : 1000);
   setPhase('bombWager'); setDeadline(cur, WAGER_TIME); renderAll(); syncPhones();
   Sound.music('final');
@@ -978,6 +1194,10 @@ function applyBombWager(cur, amount) {
 }
 async function bombAsk(cur, ep) {
   markUsed(cur.q);
+  prefetch(cur.q.question, 0);
+  const p = cur.buzzer;
+  cur.lines = { right: pre('correct', { name: p.name }), wrong: pre('wrong', { name: p.name }), timeout: pre('timeout', { name: p.name }, 2) };
+  cur.revealLine = pre('reveal', { answer: cur.choices[cur.correct] }, 2);
   setPhase('answering'); cur.deadline = null; renderAll(); syncPhones();
   Sound.music('think');
   await say(line('bombWagered', { name: cur.buzzer.name, amount: cur.value.toLocaleString('en-US') }));
@@ -1009,10 +1229,12 @@ async function finalRound(ep) {
   const mc = makeChoices(q);
   const F = G.final = { q, choices: mc.choices, correct: mc.correct, wagers: new Map(), answers: new Map(), deadline: null, deadlineTotal: 0, timer: null, shown: new Set(), revealCorrect: false };
   markUsed(q);
+  prefetch(q.question, 1);
+  const catLine = pre('finalCategory', { category: q.category }, 1);
   setPhase('finalIntro'); renderAll(); syncPhones();
   Sound.music('final'); Sound.play('reveal');
   await say(line('finalIntro')); if (ep !== G.epoch) return;
-  await say(line('finalCategory', { category: q.category })); if (ep !== G.epoch) return;
+  await say(catLine); if (ep !== G.epoch) return;
   setPhase('finalWager'); setDeadline(F, WAGER_TIME); renderAll(); syncPhones();
   F.timer = setTimeout(() => finalWagersDone(ep), T(WAGER_TIME));
 }
@@ -1046,13 +1268,17 @@ async function finalAnswersDone(ep) {
   Sound.music(null);
   await say(line('finalReveal')); if (ep !== G.epoch) return;
   const order = [...G.players].sort((a, b) => a.score - b.score);
+  const finalLines = new Map(order.map(p => {
+    const idx = F.answers.has(p) ? F.answers.get(p) : null, w = F.wagers.get(p) || 0;
+    return [p, pre(idx === F.correct ? 'finalRight' : idx == null ? 'finalNone' : 'finalWrong', { name: p.name, choice: idx == null ? '' : F.choices[idx], wager: w.toLocaleString('en-US') })];
+  }));
   for (const p of order) {
     if (ep !== G.epoch) return;
     const idx = F.answers.has(p) ? F.answers.get(p) : null, w = F.wagers.get(p) || 0, right = idx === F.correct;
     await wait(600); if (ep !== G.epoch) return;
     p.score += right ? w : -w; F.shown.add(p);
     Sound.play(right ? 'correct' : 'wrong'); renderAll(); flashPodium(p, right ? 'good' : 'bad'); sendResult(p, right, right ? w : -w);
-    await say(line(right ? 'finalRight' : idx == null ? 'finalNone' : 'finalWrong', { name: p.name, choice: idx == null ? '' : F.choices[idx], wager: w.toLocaleString('en-US') }));
+    await say(finalLines.get(p));
   }
   if (ep !== G.epoch) return;
   F.revealCorrect = true; renderAll(); Sound.play('reveal');
@@ -1064,7 +1290,7 @@ async function gameOver(ep) {
   G.winners = sorted.filter(p => p.score === sorted[0].score);
   setPhase('gameover'); renderAll(); syncPhones();
   Sound.play('fanfare'); confetti();
-  setTimeout(() => { if (G.phase === 'gameover') Sound.music('groove'); }, 2600);
+  setTimeout(() => { if (G.phase === 'gameover') { Sound.reshuffle(); Sound.music('groove'); } }, 2600);
   await say(G.winners.length > 1 ? line('tie', { names: joinNames(G.winners) }) : line('winner', { name: G.winners[0].name }));
 }
 function backToLobby() {
@@ -1129,7 +1355,8 @@ function renderLobby() {
           It all ends with <b>The Last Word</b>: one question, everybody bets.</div>
         <div class="settings">
           <label>Game length</label><select id="setRounds"><option value="1">Quick · 1 round + final (~20 min)</option><option value="2">Full · 2 rounds + final (~40 min)</option></select>
-          <label>Host voice</label><select id="setVoice"></select>
+          <label>Host voice</label><div><div class="row"><select id="setVoice"></select><button class="linkbtn" id="testVoice">▶ Test voice</button></div><div class="small" id="voiceStat" style="margin-top:.4vh"></div><div class="small" id="voiceTest"></div></div>
+          <label>Music</label><select id="setMusic"><option value="shuffle">Shuffle — different every round</option><option value="funk">Funk</option><option value="disco">Disco</option><option value="synthwave">Synthwave</option><option value="lofi">Lo-fi chill</option><option value="swing">Swing jazz</option><option value="chiptune">8-bit video game</option></select>
           <label>Read choices aloud</label><label><input type="checkbox" id="setChoices"> Roxie reads all 4 answer choices</label>
           <label>Music volume</label><input type="range" id="setVol" min="0" max="100">
           <label>Phone link</label><input type="text" id="setBase" placeholder="(automatic) — only change if phones can't open the link">
@@ -1145,13 +1372,32 @@ function renderLobby() {
     const b = $('#setBase'); b.value = settings.buzzerBase; b.onchange = () => { settings.buzzerBase = b.value.trim(); saveSettings(); updateJoinInfo(); };
     $('#setVoice').onchange = e => {
       const val = e.target.value;
-      if (val === '__off') { settings.voiceOn = false; } else { settings.voiceOn = true; settings.voiceName = val; Voice.choose(); }
-      saveSettings(); updateToolbar(); say("How do I sound, darling? Fabulous, obviously.");
+      Voice.stop();
+      if (val === 'off') { settings.voiceOn = false; saveSettings(); updateToolbar(); updateVoiceStatus(); return; }
+      settings.voiceOn = true; settings.voiceChoice = val; saveSettings(); updateToolbar();
+      if (val.startsWith('tv:')) {
+        Neural.start(Voice.tvVoiceId());
+        if (Neural.state === 'ready') say("How do I sound, darling? Fabulous, obviously."); else Neural.sampleWhenReady = true;
+      } else { Voice.choose(); say("How do I sound, darling? Fabulous, obviously."); }
+      updateVoiceStatus();
     };
+    $('#testVoice').onclick = () => {
+      Sound.ensure();
+      const sample = "Testing, testing. If you can hear me on the TV, you're welcome.", out = $('#voiceTest');
+      if (Voice.engine() !== 'tv') { out.textContent = ''; say(sample); return; }
+      if (Neural.state !== 'ready') { out.textContent = Neural.state === 'failed' ? "TV voice isn't available — see the message above." : 'Still loading the TV voice — try again in a moment.'; return; }
+      out.textContent = 'Generating…'; const t0 = performance.now();
+      Neural.synth(Voice.speakable(sample), 0).then(r => {
+        out.textContent = `✅ TV voice working: made ${(r.pcm.length / r.sampleRate).toFixed(1)}s of speech in ${((performance.now() - t0) / 1000).toFixed(1)}s.`;
+        say(sample);
+      }, err => { out.textContent = '⚠️ Voice test failed: ' + err; });
+    };
+    const ms = $('#setMusic'); ms.value = settings.musicStyle || 'shuffle';
+    ms.onchange = () => { settings.musicStyle = ms.value; saveSettings(); Sound.reshuffle(); };
     populateVoiceSelect();
     $('#resetUsed').onclick = () => { usedIds = new Set(); saveUsed(); updateUsedInfo(); };
   }
-  updateJoinInfo(); updateLobbySlots(); updateUsedInfo();
+  updateJoinInfo(); updateLobbySlots(); updateUsedInfo(); updateVoiceStatus();
 }
 function updateUsedInfo() {
   const el = document.getElementById('usedInfo'); if (!el) return;
@@ -1160,10 +1406,24 @@ function updateUsedInfo() {
 }
 function populateVoiceSelect() {
   const sel = document.getElementById('setVoice'); if (!sel) return;
-  const opts = Voice.voices.map(v => `<option value="${esc(v.name)}">${esc(v.name)} (${esc(v.lang)})</option>`).join('');
-  sel.innerHTML = opts + `<option value="__off">Off — subtitles only</option>`;
-  sel.value = !settings.voiceOn ? '__off' : (Voice.current ? Voice.current.name : '__off');
-  if (!Voice.voices.length && 'speechSynthesis' in window) sel.innerHTML = `<option value="">(browser default)</option><option value="__off">Off — subtitles only</option>`;
+  let h = '<optgroup label="Plays on the TV (recommended)">' + TV_VOICES.map(([id, label]) => `<option value="tv:${id}">${label}</option>`).join('') + '</optgroup>';
+  if (Voice.voices.length) h += '<optgroup label="Laptop speakers only">' + Voice.voices.map(v => `<option value="sys:${esc(v.name)}">${esc(v.name)}</option>`).join('') + '</optgroup>';
+  h += '<option value="off">Off — subtitles only</option>';
+  sel.innerHTML = h;
+  sel.value = !settings.voiceOn ? 'off' : Voice.engine() === 'tv' ? 'tv:' + Voice.tvVoiceId() : settings.voiceChoice;
+  if (sel.selectedIndex < 0) sel.value = 'tv:' + TV_VOICES[0][0];
+}
+function updateVoiceStatus() {
+  const el = document.getElementById('voiceStat'); if (!el) return;
+  const eng = Voice.engine();
+  if (eng === 'off') el.textContent = '';
+  else if (eng === 'laptop') el.textContent = '🔈 This voice plays on the laptop speakers only, not the TV.';
+  else if (Neural.state === 'ready') el.textContent = '📺 TV voice ready — Roxie will come through the TV.';
+  else if (Neural.state === 'loading') el.textContent = Neural.progress > 0 && Neural.progress < 1
+    ? `⏳ Downloading Roxie's TV voice… ${Math.round(Neural.progress * 100)}% (one time only, about ${Math.max(1, Math.round(Neural.mb / Math.max(Neural.progress, 0.01)))} MB). Until it's ready she uses the laptop voice.`
+    : "⏳ Loading Roxie's TV voice…";
+  else if (Neural.state === 'failed') el.textContent = `⚠️ The TV voice couldn't load (${Neural.error}). Roxie is using the laptop voice instead.`;
+  else el.textContent = '';
 }
 function buzzerUrl() {
   let base = (settings.buzzerBase || '').trim();
@@ -1240,11 +1500,17 @@ function timerHtml(obj) {
   const frac = obj.deadlineTotal ? left / obj.deadlineTotal : 1;
   return `<div class="timer"><div class="bar" style="animation-duration:${left}ms;--f:${frac.toFixed(3)}"></div></div>`;
 }
+function lockBarHtml(cur) {
+  const left = Math.max(0, cur.lockUntil - Date.now());
+  return `<div class="timer lock"><div class="bar" style="animation-duration:${left}ms;--f:${(left / cur.lockTotal).toFixed(3)}"></div></div>`;
+}
+setInterval(() => { document.querySelectorAll('[data-lockend]').forEach(el => { el.textContent = Math.max(1, Math.ceil((Number(el.dataset.lockend) - Date.now()) / 1000)); }); }, 200);
 function renderQuestion() {
   const cur = G.cur; if (!cur) return;
   const ph = G.phase;
   let status = '';
-  if (ph === 'question') status = !cur.readDone ? '<span style="opacity:.75">Buzz in any time!</span>' : cur.rebound ? '🔁 REBOUND! BUZZ IN!' : '🔔 BUZZ IN NOW!';
+  if (ph === 'question') status = cur.lockUntil ? `📖 Read it! Buzzers open in <span data-lockend="${cur.lockUntil}">${Math.ceil((cur.lockUntil - Date.now()) / 1000)}</span>…`
+    : !cur.readDone ? '🔔 Buzzers open!' : cur.rebound ? '🔁 REBOUND! BUZZ IN!' : '🔔 BUZZ IN NOW!';
   else if (ph === 'answering') {
     const col = COLORS[cur.buzzer.color].hex;
     status = cur.isBomb ? `<span style="color:${col}">💣 ${esc(cur.buzzer.name)}</span> · ${money(cur.value)} on the line`
@@ -1262,7 +1528,7 @@ function renderQuestion() {
     <div class="qtext ${enter}">${esc(cur.q.question)}</div>
     ${choicesHtml(cur.choices, cls)}
     <div class="status">${status}</div>
-    ${timerHtml(cur)}
+    ${cur.lockUntil && ph === 'question' ? lockBarHtml(cur) : timerHtml(cur)}
   </div>`, 'q');
 }
 function renderBomb() {
@@ -1350,7 +1616,7 @@ function toggleFull() { if (!document.fullscreenElement) document.documentElemen
 function updateToolbar() { $('#tbMusic').classList.toggle('off', !settings.musicOn); $('#tbVoice').classList.toggle('off', !settings.voiceOn); }
 $('#tbFull').onclick = toggleFull;
 $('#tbMusic').onclick = () => { settings.musicOn = !settings.musicOn; saveSettings(); Sound.ensure(); Sound.applyMusicGain(); updateToolbar(); };
-$('#tbVoice').onclick = () => { settings.voiceOn = !settings.voiceOn; saveSettings(); if (!settings.voiceOn) Voice.stop(); updateToolbar(); populateVoiceSelect(); };
+$('#tbVoice').onclick = () => { settings.voiceOn = !settings.voiceOn; saveSettings(); if (!settings.voiceOn) Voice.stop(); else if (Voice.engine() === 'tv') Neural.start(Voice.tvVoiceId()); updateToolbar(); populateVoiceSelect(); updateVoiceStatus(); };
 $('#tbSkip').onclick = () => Voice.stop();
 $('#tbEnd').onclick = () => { if (inGame() && confirm('End this game and go back to the lobby?')) backToLobby(); };
 document.addEventListener('keydown', e => {

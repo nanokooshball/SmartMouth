@@ -11,6 +11,7 @@ A party trivia game for your TV. Up to 4 players buzz in on their phones while
 | `buzzer.html` | The phone buzzer. Players reach it by scanning the QR code on the TV. |
 | `questions.js` | **The question bank (500 questions). Add your own here.** |
 | `game-net.js` | Connection code that links the phones to the TV. You don't need to touch it. |
+| `tts-worker.js` | Roxie's TV voice engine. You don't need to touch it. |
 
 ---
 
@@ -45,13 +46,12 @@ Open that link on the computer you'll cast from.
 3. Click **▶ Start the show**, then press **F** for full screen.
 4. Keep the game tab in front while you play. Browsers slow down background tabs, and that makes the music stutter.
 
-**About Roxie's voice:** music and sound effects travel with the casted tab. Roxie's voice comes
-from your computer's built-in text-to-speech, and on some setups it plays from the laptop instead
-of the TV. If that happens, either cast with **Sources → Cast screen** (desktop), connect the laptop
-to a speaker, or just turn the laptop volume up. Subtitles always appear on screen too.
-
-**Best voices:** use the *Host voice* menu in the lobby. In Microsoft Edge, the "Natural" voices
-(Aria, Jenny) sound the most human. In Chrome, try "Google UK English Female".
+**About Roxie's voice:** Roxie's voice is generated inside the page by a free neural voice, so it
+comes through the TV along with the music. The voice downloads once (about 60 MB) the first time
+you open the game on a computer, then it's saved in the browser. The lobby shows the download
+progress; until it finishes, Roxie temporarily uses the laptop's built-in voice. Use **▶ Test voice**
+in the lobby to check it. The *Host voice* menu has five TV voices (American and British); the
+"Laptop speakers only" voices there won't play on the TV.
 
 ## 3. Join on phones
 
@@ -69,7 +69,8 @@ link in extra browser tabs, and each tab acts as one player.
 - **The board:** 6 categories × 5 squares. History, Geography, Science and Politics appear on every
   board. The other two columns rotate through Sports, English Lit and Pop Culture.
   The player in control picks a square on their phone (or click it on the laptop).
-- **Buzzing:** anyone can buzz in on their phone. Right answer: you win the money and take control.
+- **Buzzing:** Roxie reads each question aloud. Buzzers stay locked for the first **5 seconds** so
+  everyone can read it (phones show a WAIT countdown), then anyone can buzz in. Right answer: you win the money and take control.
   Wrong answer: you lose that much, and everyone else gets a rebound with your answer crossed out.
 - **🔩 The Screw:** once per game, instead of buzzing, you can *screw* a rival. They're forced to
   answer immediately. If they're wrong, they lose the money. If they're right, **you** pay.
@@ -78,6 +79,9 @@ link in extra browser tabs, and each tab acts as one player.
 - **Round 2 "Double Trouble":** values are doubled. The player in last place picks first.
 - **The Last Word:** one final question. Everyone secretly wagers up to their score, then answers
   on their phone. Highest score wins.
+
+**Music:** six background styles (funk, disco, synthwave, lo-fi, swing jazz, 8-bit). By default the
+game shuffles to a different one every round. Pick a favorite in the lobby's *Music* menu.
 
 Game length is set in the lobby: **Quick** (1 round + final, about 20 min) or **Full** (2 rounds + final, about 40 min).
 
@@ -111,7 +115,7 @@ until a category runs out. You can reset this in the lobby (**Forget asked quest
 
 ## Tweaking
 
-The timers (how long to buzz, answer and wager) are near the top of `index.html` under
+The timers (the 5-second read lock, and how long to buzz, answer and wager) are near the top of `index.html` under
 `tweakable settings`. Values are in milliseconds.
 
 ## Troubleshooting
@@ -120,4 +124,5 @@ The timers (how long to buzz, answer and wager) are near the top of `index.html`
 - **Phones can't open the link**: see step 1. The page must be served from a web address, and on home Wi-Fi it must use your computer's IP address, not `localhost`. You can also type the correct address into the lobby's *Phone link* box.
 - **Phone stuck on "Joining room"**: the phone screen now says what step it's on. "No answer from room…" means the TV page isn't open on the lobby or the code doesn't match. Phones try each relay in turn, so give it up to 20 seconds. If you reload the TV page, phones reconnect on their own.
 - **Red "Connection problem" in the lobby**: the laptop can't reach any relay. Check its internet connection; some school/work networks block them, so try another network.
+- **Roxie's voice only on the laptop**: in the lobby, make sure *Host voice* is one of the "Plays on the TV" voices and the status says "TV voice ready". If it says the TV voice couldn't load, the browser couldn't download it (try Chrome or Edge, and check the internet connection).
 - **No sound**: click the page once (browsers need a click before playing audio) and check the 🎵 / 🗣️ toolbar buttons.
