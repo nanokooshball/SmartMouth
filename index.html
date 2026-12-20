@@ -87,20 +87,21 @@ button{font-family:inherit;cursor:pointer}
 .room{font-size:2.4vh}
 .room b{font-family:'Bungee',sans-serif;font-size:6vh;letter-spacing:.15em;color:var(--gold);display:block}
 .netstat{font-size:1.8vh;opacity:.8}
-.lobbyRight{display:flex;flex-direction:column;gap:2vh;min-height:0}
-.logo.sm{font-size:7vh;display:flex;gap:2vw}
+.lobbyRight{display:flex;flex-direction:column;gap:1.3vh;min-height:0;overflow-y:auto;padding-right:.5vw}
+.logo.sm{font-size:5.5vh;display:flex;gap:2vw}
 .logo.sm span{display:inline}
 .slots{display:grid;grid-template-columns:1fr 1fr;gap:1.4vh 1.4vw}
-.slot{display:flex;align-items:center;gap:1vw;padding:1.6vh 1.2vw;border-radius:1.4vh;background:rgba(255,255,255,.08);border:.35vh solid var(--pc);font-size:2.8vh;font-weight:900;min-height:9vh}
+.slot{display:flex;align-items:center;gap:1vw;padding:1vh 1.2vw;border-radius:1.4vh;background:rgba(255,255,255,.08);border:.35vh solid var(--pc);font-size:2.6vh;font-weight:900;min-height:7vh}
 .slot.empty{border-style:dashed;border-color:rgba(255,255,255,.25);color:rgba(255,255,255,.45);font-weight:500}
 .slot .dot{width:4vh;height:4vh;border-radius:50%;background:var(--pc);flex:none;box-shadow:0 0 2vh var(--pc)}
 .slot .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .slot .kick{background:none;border:none;color:#fff;opacity:.5;font-size:2.6vh}
-.settings{display:grid;grid-template-columns:auto 1fr;gap:1vh 1.5vw;align-items:center;background:rgba(0,0,0,.3);padding:1.6vh 1.5vw;border-radius:1.4vh;font-size:2vh}
+.settings{display:grid;grid-template-columns:auto 1fr;gap:.6vh 1.5vw;align-items:center;background:rgba(0,0,0,.3);padding:1.1vh 1.5vw;border-radius:1.4vh;font-size:1.8vh}
 .settings select,.settings input[type=text]{font-size:1.9vh;padding:.5vh .6vw;border-radius:.6vh;border:none;max-width:100%}
 .settings input[type=range]{width:100%}
-.rules{font-size:1.9vh;line-height:1.45;opacity:.9}
+.rules{font-size:1.75vh;line-height:1.35;opacity:.9}
 .rules b{color:var(--gold)}
+.lobbyRight .bigbtn{font-size:2.6vh;padding:1.1vh 2.2vw}
 .warn{background:rgba(255,204,51,.12);border:2px solid var(--gold);padding:1vh 1.2vw;border-radius:1vh;font-size:1.9vh;line-height:1.35}
 .row{display:flex;gap:1.5vw;align-items:center;flex-wrap:wrap}
 .linkbtn{background:none;border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:.8vh;padding:.6vh 1vw;font-size:1.8vh}
@@ -1402,7 +1403,7 @@ function renderLobby() {
 function updateUsedInfo() {
   const el = document.getElementById('usedInfo'); if (!el) return;
   const n = BANK.filter(q => usedIds.has(q.id)).length;
-  el.textContent = `${n} of ${BANK.length} already asked on this computer (no repeats until a category runs out)`;
+  el.textContent = `${n} of ${BANK.length} asked so far (no repeats)`;
 }
 function populateVoiceSelect() {
   const sel = document.getElementById('setVoice'); if (!sel) return;
